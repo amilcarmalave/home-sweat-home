@@ -20,7 +20,7 @@
 - Latency target: capture → action ≤ 120 ms, shown live on the test page.
 - Jump triggers on takeoff, not apex.
 - Original content only; no assets or names from existing games.
-- Commits end with: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`
+- Plain commit messages, no AI co-author trailers.
 
 ## Review Focus
 
