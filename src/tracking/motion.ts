@@ -1,0 +1,112 @@
+import type { ActionEvent } from '../input/types';
+import type { Calibration } from './calibration';
+import type { DetectorConfig } from './config';
+import { LM, ankleCenter, hipCenter, type PoseFrame } from './pose';
+
+interface Sample {
+  t: number;
+  hipY: number;
+  ankleY: number;
+}
+
+const VELOCITY_WINDOW_MS = 100;
+const HISTORY_MS = 300;
+/** Re-arm after this long without vertical motion even if the feet landed elsewhere. */
+const SETTLED_REARM_MS = 300;
+
+/**
+ * Time-based motion detection: jumps (on takeoff) and running-in-place pace.
+ * Uses timestamps rather than frame counts, so it works at any frame rate.
+ */
+export class MotionTracker {
+  private readonly cal: Calibration;
+  private readonly cfg: DetectorConfig;
+  private history: Sample[] = [];
+  private armed = true;
+  private preJumpAnkleY = 0;
+  private settledSince: number | null = null;
+  private kneeUp: Record<'L' | 'R', boolean> = { L: false, R: false };
+  private lastLiftSide: 'L' | 'R' | null = null;
+  private steps: number[] = [];
+
+  constructor(cal: Calibration, cfg: DetectorConfig) {
+    this.cal = cal;
+    this.cfg = cfg;
+  }
+
+  update(f: PoseFrame, armsUp: boolean): ActionEvent[] {
+    const last = this.history.at(-1);
+    if (last && f.t - last.t > this.cfg.maxFrameGapMs) this.reset();
+
+    const sample: Sample = { t: f.t, hipY: hipCenter(f).y, ankleY: ankleCenter(f).y };
+    const ref = this.referenceSample(f.t);
+    this.history.push(sample);
+    this.history = this.history.filter((s) => f.t - s.t <= HISTORY_MS);
+
+    this.trackKnees(f);
+    return ref ? this.detectJump(sample, ref, armsUp) : [];
+  }
+
+  /** Oldest sample within the velocity window, else the most recent one. */
+  private referenceSample(now: number): Sample | undefined {
+    return this.history.find((s) => now - s.t <= VELOCITY_WINDOW_MS) ?? this.history.at(-1);
+  }
+
+  private detectJump(s: Sample, ref: Sample, armsUp: boolean): ActionEvent[] {
+    const dt = (s.t - ref.t) / 1000;
+    if (dt <= 0) return [];
+    // Upward velocity is positive (y grows downward), in torso lengths per second.
+    const hipUp = (ref.hipY - s.hipY) / dt / this.cal.torsoLen;
+    const ankleUp = (ref.ankleY - s.ankleY) / dt / this.cal.torsoLen;
+
+    if (this.armed) {
+      if (hipUp >= this.cfg.jumpHipVelTorsoPerSec && ankleUp >= this.cfg.jumpAnkleVelTorsoPerSec) {
+        this.armed = false;
+        this.preJumpAnkleY = ref.ankleY;
+        return [{ type: 'jump', big: armsUp, t: s.t }];
+      }
+      return [];
+    }
+
+    const still =
+      Math.abs(hipUp) < 0.25 * this.cfg.jumpHipVelTorsoPerSec &&
+      Math.abs(ankleUp) < 0.25 * this.cfg.jumpAnkleVelTorsoPerSec;
+    if (!still) {
+      this.settledSince = null;
+      return [];
+    }
+    this.settledSince ??= s.t;
+    const backOnFloor = Math.abs(s.ankleY - this.preJumpAnkleY) <= this.cfg.jumpRearmTorso * this.cal.torsoLen;
+    if (backOnFloor || s.t - this.settledSince >= SETTLED_REARM_MS) {
+      this.armed = true;
+      this.settledSince = null;
+    }
+    return [];
+  }
+
+  private trackKnees(f: PoseFrame): void {
+    const liftY = this.cal.kneeY - this.cfg.kneeLiftTorso * this.cal.torsoLen;
+    for (const side of ['L', 'R'] as const) {
+      const up = f.landmarks[side === 'L' ? LM.L_KNEE : LM.R_KNEE].y < liftY;
+      if (up && !this.kneeUp[side]) {
+        if (this.lastLiftSide && this.lastLiftSide !== side) this.steps.push(f.t);
+        this.lastLiftSide = side;
+      }
+      this.kneeUp[side] = up;
+    }
+  }
+
+  runPace(now: number): number {
+    this.steps = this.steps.filter((t) => now - t <= this.cfg.paceWindowMs);
+    const perSec = this.steps.length / (this.cfg.paceWindowMs / 1000);
+    return Math.min(1, Math.max(0, perSec / this.cfg.fullPaceStepsPerSec));
+  }
+
+  reset(): void {
+    this.history = [];
+    this.armed = true;
+    this.settledSince = null;
+    this.kneeUp = { L: false, R: false };
+    this.lastLiftSide = null;
+  }
+}

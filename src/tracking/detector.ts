@@ -2,6 +2,7 @@ import type { ActionEvent, Controller, ControllerState } from '../input/types';
 import type { Calibration } from './calibration';
 import { DEFAULT_CONFIG, type DetectorConfig } from './config';
 import type { PoseFrame } from './pose';
+import { MotionTracker } from './motion';
 import { readPosture, type PostureReading } from './posture';
 
 /**
@@ -12,6 +13,7 @@ export class PoseActionDetector implements Controller {
   readonly id: string;
   private readonly cal: Calibration;
   private readonly cfg: DetectorConfig;
+  private readonly motion: MotionTracker;
 
   private reading: PostureReading | null = null;
   private lastVisibleT = -Infinity;
@@ -26,6 +28,7 @@ export class PoseActionDetector implements Controller {
     this.cal = cal;
     this.cfg = { ...DEFAULT_CONFIG, ...cfg };
     this.id = id;
+    this.motion = new MotionTracker(cal, this.cfg);
   }
 
   get lastCaptureT(): number {
@@ -46,6 +49,7 @@ export class PoseActionDetector implements Controller {
     this.reading = r;
     this.lastVisibleT = f.t;
     this.lastWasLow = r.crouch || r.dive;
+    this.events.push(...this.motion.update(f, r.armsUp));
   }
 
   poll(now: number): ControllerState {
@@ -54,7 +58,7 @@ export class PoseActionDetector implements Controller {
     let state: Omit<ControllerState, 'events'>;
 
     if (r && this.latestVisible) {
-      state = this.fromReading(r);
+      state = { ...this.fromReading(r), runPace: this.motion.runPace(now) };
     } else if (r && this.lastWasLow && sinceVisible <= this.cfg.lowLossHoldMs) {
       // Dropped below the frame from a crouch/dive: treat as a dive.
       state = { ...this.fromReading(r), crouch: false, dive: true };
