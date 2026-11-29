@@ -4,8 +4,81 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Tracking Test</title>
+    <link rel="stylesheet" href="./src/tracking-page/style.css" />
   </head>
   <body>
-    <h1>Tracking test</h1>
+    <header>
+      <h1>Home Sweat Home <span>· tracking test</span></h1>
+      <a href="./index.html">Home</a>
+    </header>
+
+    <main>
+      <section class="stage">
+        <div id="start" class="overlay-card">
+          <p>Stand 2–3 m back so your whole body — head to feet — is visible. Video stays on this computer.</p>
+          <button id="start-btn" class="primary">Start camera</button>
+          <div id="error" hidden>
+            <h2 id="error-title"></h2>
+            <p id="error-detail"></p>
+            <button id="retry-btn" class="primary">Retry</button>
+          </div>
+          <p><a href="#" id="keyboard-link">Use keyboard instead</a></p>
+        </div>
+        <div id="loading" class="overlay-card" hidden><p>Loading body tracking…</p></div>
+        <div id="countdown" class="countdown" hidden></div>
+        <video id="video" playsinline muted></video>
+        <canvas id="overlay"></canvas>
+      </section>
+
+      <aside>
+        <div class="panel">
+          <h2>Calibration</h2>
+          <button id="calibrate-btn" disabled>Calibrate</button>
+          <p id="calib-msg" class="muted">Start the camera, then calibrate standing still.</p>
+          <label class="row">Dive mode
+            <select id="dive-mode">
+              <option value="prone">Prone (stomach down)</option>
+              <option value="squatThrust">Squat thrust</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="panel" id="moves">
+          <h2>Moves</h2>
+          <div class="lane">
+            <div class="lane-track"><div id="lane-dot" class="lane-dot"></div></div>
+            <div class="lane-labels"><span data-lane="-1">Left</span><span data-lane="0">Center</span><span data-lane="1">Right</span></div>
+          </div>
+          <div class="chips">
+            <span class="chip" id="chip-tracked">tracked</span>
+            <span class="chip" id="chip-crouch">crouch</span>
+            <span class="chip" id="chip-dive">dive</span>
+            <span class="chip" id="chip-arms">arms up</span>
+          </div>
+          <label class="row">Run pace <meter id="pace" min="0" max="1" value="0"></meter></label>
+          <ol id="event-log" class="log"></ol>
+        </div>
+
+        <div class="panel">
+          <h2>Performance</h2>
+          <dl class="stats">
+            <dt>Camera</dt><dd id="stat-fps">–</dd>
+            <dt>Inference</dt><dd id="stat-infer">–</dd>
+            <dt>Latency</dt><dd id="stat-latency">–</dd>
+          </dl>
+          <p class="small muted">Measures camera capture → detection. Screen display adds ~10–20 ms.</p>
+        </div>
+
+        <div class="panel">
+          <h2>Record a move</h2>
+          <label class="row">Move <select id="rec-label"></select></label>
+          <label class="row">Note <input id="rec-note" type="text" placeholder="optional" /></label>
+          <button id="rec-btn" disabled>Record</button>
+          <p id="rec-msg" class="small muted">Calibrate first. Recordings hold joint positions only, never video.</p>
+        </div>
+      </aside>
+    </main>
+
+    <script type="module" src="./src/tracking-page/main.ts"></script>
   </body>
 </html>
