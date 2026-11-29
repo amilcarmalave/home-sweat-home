@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Home Sweat Home · Camera</title>
+    <link rel="stylesheet" href="./src/camera-page/style.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Home Sweat Home <span>camera</span></h1>
+
+      <section id="no-room" hidden>
+        <p class="big">Open this page by scanning the QR code on the display.</p>
+      </section>
+
+      <section id="setup">
+        <p class="tip" id="tip">Ultra-wide lens: phone sideways (landscape) about 2 m away. Main lens: phone upright, stand 2.5–3 m back.</p>
+        <button id="start" class="primary big">Start camera</button>
+        <div id="error" class="error" hidden>
+          <strong id="error-title"></strong>
+          <span id="error-detail"></span>
+        </div>
+      </section>
+
+      <section id="live" hidden>
+        <div class="preview">
+          <video id="video" playsinline muted></video>
+          <canvas id="overlay"></canvas>
+        </div>
+        <p id="link-state" class="state">Connecting…</p>
+        <p id="frame-state" class="state"></p>
+        <label class="row">Lens <select id="lens"></select></label>
+        <p class="small muted" id="perf">–</p>
+      </section>
+    </main>
+    <script type="module" src="./src/camera-page/main.ts"></script>
+  </body>
+</html>

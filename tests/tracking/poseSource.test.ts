@@ -53,3 +53,13 @@ describe('MediaPipe asset URLs', () => {
     expect(DEFAULT_WASM_URL).toContain(`@mediapipe/tasks-vision@${pkg.version}/wasm`);
   });
 });
+
+describe('frameDue', () => {
+  test('caps the processing rate', async () => {
+    const { frameDue } = await import('../../src/tracking/poseSource');
+    expect(frameDue(0, 20, 30)).toBe(false);
+    expect(frameDue(0, 32, 30)).toBe(true);
+    expect(frameDue(null, 0, 30)).toBe(true);
+    expect(frameDue(0, 1, undefined)).toBe(true);
+  });
+});

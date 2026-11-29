@@ -9,6 +9,7 @@ import { expect, test } from 'vitest';
  */
 const PAGES: [string, string][] = [
   ['display.html', 'src/display-page/style.css'],
+  ['camera.html', 'src/camera-page/style.css'],
 ];
 
 test.each(PAGES)('every [hidden] element in %s computes display:none', (page, cssPath) => {
