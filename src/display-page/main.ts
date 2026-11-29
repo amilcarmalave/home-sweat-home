@@ -1,0 +1,422 @@
+import QRCode from 'qrcode';
+import type { ControllerState } from '../input/types';
+import { describeLinkError } from '../link/errors';
+import { ClockSync } from '../link/clockSync';
+import { hostDisplay, type DisplayLink } from '../link/peer';
+import { decodeFrame, type Message } from '../link/protocol';
+import { acceptConnection, cameraUrl, linkStatus, newRoomId } from '../link/room';
+import { AutoCalibrator, type AutoCalState } from '../tracking/autoCalibrate';
+import type { Calibration } from '../tracking/calibration';
+import type { DetectorConfig } from '../tracking/config';
+import { PoseActionDetector } from '../tracking/detector';
+import { FRAMING_TEXT } from '../tracking/framing';
+import type { PoseFrame } from '../tracking/pose';
+import { describeCameraError, startPoseSource, type PoseSource } from '../tracking/poseSource';
+import { LANE_SNAP, MOVE_LABELS, serializeRecording, type MoveLabel, type Recording } from '../tracking/recording';
+import { drawSkeleton } from './overlay';
+import { beep } from './sound';
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+const video = $<HTMLVideoElement>('video');
+const canvas = $<HTMLCanvasElement>('overlay');
+const ctx = canvas.getContext('2d')!;
+const statusEl = $('status');
+const substatusEl = $('substatus');
+const progressEl = $('progress');
+const progressBar = $('progress-bar');
+const actionBtn = $<HTMLButtonElement>('status-action');
+const pairEl = $('pair');
+const flashEl = $('flash');
+const desk = $('desk');
+const sourceSel = $<HTMLSelectElement>('source');
+const diveMode = $<HTMLSelectElement>('dive-mode');
+const recLabel = $<HTMLSelectElement>('rec-label');
+const recNote = $<HTMLInputElement>('rec-note');
+const recBtn = $<HTMLButtonElement>('rec-btn');
+const recMsg = $('rec-msg');
+
+const LATENCY_GOOD_MS = 120;
+const LATENCY_OK_MS = 180;
+const PING_INTERVAL_MS = 1000;
+const CALIBRATED_BANNER_MS = 2000;
+
+type Source = 'phone' | 'local';
+
+// ---------- state ----------
+let source: Source = 'phone';
+let link: DisplayLink | null = null;
+let activePhone: string | null = null;
+let lastPhoneMsgAt: number | null = null;
+let phoneStatus: Extract<Message, { type: 'status' }> | null = null;
+let linkError: { title: string; detail: string } | null = null;
+let pingTimer = 0;
+let pingId = 0;
+const clock = new ClockSync();
+
+let local: PoseSource | null = null;
+let localError: { title: string; detail: string } | null = null;
+
+const autoCal = new AutoCalibrator();
+let calState: AutoCalState = { status: 'framing', hint: 'no-body', progress: 0 };
+let calibration: Calibration | null = null;
+let calibratedAt = 0;
+let detector: PoseActionDetector | null = null;
+let lastFrame: PoseFrame | null = null;
+let recFrames: PoseFrame[] | null = null;
+let lastSeenCaptureT = 0;
+const latencies: { t: number; ms: number }[] = [];
+const log: string[] = [];
+
+for (const label of MOVE_LABELS) recLabel.add(new Option(label, label));
+
+// ---------- frames (from phone or local camera) ----------
+
+function onFrame(f: PoseFrame) {
+  lastFrame = f;
+  if (!calibration) {
+    calState = autoCal.push(f);
+    if (calState.status === 'done' && calState.calibration) setCalibration(calState.calibration);
+  }
+  detector?.update(f);
+  recFrames?.push(f);
+}
+
+function onNoPose() {
+  lastFrame = null;
+  if (!calibration) calState = autoCal.push(null);
+}
+
+function setCalibration(cal: Calibration) {
+  calibration = cal;
+  calibratedAt = performance.now();
+  beep();
+  recBtn.disabled = false;
+  recMsg.textContent = 'Pick a move, press Record, do it a few times, then stop.';
+  makeDetector();
+}
+
+function makeDetector() {
+  if (!calibration) return;
+  detector = new PoseActionDetector(calibration, { diveMode: diveMode.value as DetectorConfig['diveMode'] });
+}
+
+function recalibrate() {
+  calibration = null;
+  detector = null;
+  autoCal.reset();
+  calState = { status: 'framing', hint: 'no-body', progress: 0 };
+  recBtn.disabled = true;
+}
+
+// ---------- phone source ----------
+
+function startPhone() {
+  const room = newRoomId();
+  const url = cameraUrl(location.href, room);
+  $('pair-url').textContent = url;
+  void QRCode.toCanvas($<HTMLCanvasElement>('qr'), url, { width: 360, margin: 1 });
+  linkError = null;
+
+  link = hostDisplay(room, {
+    onReady: () => {},
+    onConnect: (id) => {
+      if (acceptConnection(activePhone, id) === 'reject') {
+        link?.reject(id);
+        return;
+      }
+      activePhone = id;
+      link?.setActive(id);
+      lastPhoneMsgAt = performance.now();
+      linkError = null;
+    },
+    onDisconnect: (id) => {
+      if (id !== activePhone) return;
+      activePhone = null;
+      link?.setActive(null);
+      lastPhoneMsgAt = null;
+      phoneStatus = null;
+    },
+    onMessage: (m, from) => {
+      if (from !== activePhone) return;
+      lastPhoneMsgAt = performance.now();
+      switch (m.type) {
+        case 'frame':
+          onFrame(decodeFrame(m, (t) => clock.toLocal(t)));
+          break;
+        case 'noPose':
+          onNoPose();
+          break;
+        case 'pong':
+          clock.addSample(m.t, m.remoteT, performance.now());
+          break;
+        case 'status':
+          phoneStatus = m;
+          break;
+      }
+    },
+    onError: (e) => {
+      linkError = describeLinkError(e);
+    },
+  });
+
+  pingTimer = window.setInterval(() => {
+    link?.send({ type: 'ping', id: pingId++, t: performance.now() });
+  }, PING_INTERVAL_MS);
+}
+
+function stopPhone() {
+  clearInterval(pingTimer);
+  link?.close();
+  link = null;
+  activePhone = null;
+  lastPhoneMsgAt = null;
+  phoneStatus = null;
+  linkError = null;
+}
+
+// ---------- local camera source ----------
+
+async function startLocal() {
+  localError = null;
+  try {
+    local = await startPoseSource({ video, onFrame, onNoPose });
+    video.hidden = false;
+  } catch (err) {
+    localError = describeCameraError(err);
+  }
+}
+
+function stopLocal() {
+  local?.stop();
+  local = null;
+  video.hidden = true;
+}
+
+async function setSource(next: Source) {
+  source = next;
+  sourceSel.value = next;
+  stopPhone();
+  stopLocal();
+  recalibrate();
+  lastFrame = null;
+  if (next === 'phone') startPhone();
+  else await startLocal();
+}
+
+// ---------- status line ----------
+
+interface StatusView {
+  text: string;
+  sub?: string;
+  error?: boolean;
+  action?: { label: string; run: () => void };
+  showPair?: boolean;
+}
+
+function computeStatus(now: number): StatusView {
+  if (source === 'phone') {
+    if (linkError) {
+      return { text: linkError.title, sub: linkError.detail, error: true,
+        action: { label: "Use this device's camera", run: () => void setSource('local') } };
+    }
+    const ls = linkStatus(activePhone !== null, lastPhoneMsgAt, now);
+    if (ls === 'waiting') return { text: 'Scan the code with your phone', showPair: true };
+    if (ls === 'stale') return { text: 'Phone disconnected', sub: 'Reopen the camera page on your phone', error: true };
+  } else {
+    if (localError) {
+      return { text: localError.title, sub: localError.detail, error: true,
+        action: { label: 'Retry', run: () => void setSource('local') } };
+    }
+    if (!local) return { text: 'Starting camera…' };
+  }
+
+  if (!calibration) {
+    if (calState.status === 'framing') return { text: FRAMING_TEXT[calState.hint ?? 'no-body'] };
+    return { text: 'Hold still…', sub: 'Calibrating' };
+  }
+  if (now - calibratedAt < CALIBRATED_BANNER_MS) return { text: 'Calibrated! Go!' };
+  return { text: '' };
+}
+
+let lastStatusKey = '';
+function renderStatus(now: number) {
+  const s = computeStatus(now);
+  const key = JSON.stringify([s.text, s.sub, s.error, s.action?.label, s.showPair]);
+  if (key !== lastStatusKey) {
+    lastStatusKey = key;
+    statusEl.textContent = s.text;
+    statusEl.classList.toggle('error', !!s.error);
+    substatusEl.textContent = s.sub ?? '';
+    pairEl.hidden = !s.showPair;
+    actionBtn.hidden = !s.action;
+    if (s.action) {
+      actionBtn.textContent = s.action.label;
+      actionBtn.onclick = s.action.run;
+    }
+  }
+  const calibrating = !calibration && calState.status === 'hold-still' && !s.error && !s.showPair;
+  progressEl.hidden = !calibrating;
+  if (calibrating) progressBar.style.width = `${Math.round(calState.progress * 100)}%`;
+}
+
+// ---------- render loop ----------
+
+function frameLoop() {
+  const now = performance.now();
+  drawStage(now);
+  renderStatus(now);
+
+  const stale = source === 'phone' && linkStatus(activePhone !== null, lastPhoneMsgAt, now) !== 'connected';
+  if (detector && !stale) {
+    const state = detector.poll(now);
+    if (detector.lastCaptureT !== lastSeenCaptureT) {
+      lastSeenCaptureT = detector.lastCaptureT;
+      latencies.push({ t: now, ms: now - lastSeenCaptureT });
+    }
+    renderHud(state, now);
+  } else if (detector) {
+    renderHud({ ...detector.poll(now), events: [] }, now);
+  }
+  renderPerf(now);
+  requestAnimationFrame(frameLoop);
+}
+
+function drawStage(now: number) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.round(canvas.clientWidth * dpr);
+  const h = Math.round(canvas.clientHeight * dpr);
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+  ctx.clearRect(0, 0, w, h);
+  if (!lastFrame || now - lastFrame.t > 500) return;
+
+  const aspect = source === 'local'
+    ? (video.videoWidth || 4) / (video.videoHeight || 3)
+    : (phoneStatus?.aspect ?? 4 / 3);
+  const bw = Math.min(w, h * aspect);
+  const bh = bw / aspect;
+  ctx.save();
+  ctx.translate((w - bw) / 2, (h - bh) / 2);
+  drawSkeleton(ctx, lastFrame, bw, bh);
+  ctx.restore();
+}
+
+function renderHud(s: ControllerState, now: number) {
+  $('lane-dot').style.left = `${50 + s.laneX * 50}%`;
+  $('chip-crouch').classList.toggle('on', s.crouch);
+  $('chip-dive').classList.toggle('on', s.dive);
+  $('chip-arms').classList.toggle('on', s.armsUp);
+  $<HTMLMeterElement>('pace').value = s.runPace;
+
+  for (const e of s.events) {
+    const name = e.type === 'jump' ? (e.big ? 'BIG JUMP!' : 'JUMP!') : 'DIVE!';
+    log.unshift(`${(now / 1000).toFixed(2)}s  ${name}`);
+    log.length = Math.min(log.length, 15);
+    flashEl.hidden = true;
+    void flashEl.offsetWidth; // restart the animation
+    flashEl.textContent = name;
+    flashEl.hidden = false;
+  }
+  if (s.events.length) {
+    $('event-log').replaceChildren(...log.map((l) => Object.assign(document.createElement('li'), { textContent: l })));
+  }
+  const lane = s.laneX <= -LANE_SNAP ? -1 : s.laneX >= LANE_SNAP ? 1 : 0;
+  $('lane-dot').dataset.lane = String(lane);
+}
+
+function renderPerf(now: number) {
+  while (latencies.length && now - latencies[0].t > 1000) latencies.shift();
+  const latEl = $('latency');
+  const statLat = $('stat-latency');
+  if (latencies.length) {
+    const sorted = latencies.map((l) => l.ms).sort((a, b) => a - b);
+    const median = Math.round(sorted[sorted.length >> 1]);
+    const cls = median <= LATENCY_GOOD_MS ? 'good' : median <= LATENCY_OK_MS ? 'ok' : 'bad';
+    latEl.textContent = statLat.textContent = `${median} ms`;
+    latEl.className = `latency ${cls}`;
+    statLat.className = cls;
+  } else {
+    latEl.textContent = statLat.textContent = '–';
+    latEl.className = 'latency';
+  }
+  if (source === 'phone') {
+    $('stat-proc').textContent = phoneStatus ? `${phoneStatus.procMs.toFixed(1)} ms` : '–';
+    $('stat-net').textContent = clock.rttMs !== null ? `${(clock.rttMs / 2).toFixed(1)} ms` : '–';
+    $('stat-fps').textContent = phoneStatus ? `${phoneStatus.fps} fps` : '–';
+    $('stat-lens').textContent = phoneStatus?.lens ?? '–';
+  } else if (local) {
+    $('stat-proc').textContent = `${local.inferenceMs.toFixed(1)} ms (${local.delegate})`;
+    $('stat-net').textContent = '–';
+    $('stat-fps').textContent = `${local.fps} fps`;
+    $('stat-lens').textContent = 'this device';
+  }
+}
+
+// ---------- recording ----------
+
+function toggleRecording() {
+  if (!recFrames) {
+    recFrames = [];
+    recBtn.textContent = 'Stop & download';
+    recMsg.textContent = 'Recording…';
+    return;
+  }
+  const frames = recFrames;
+  recFrames = null;
+  recBtn.textContent = 'Record';
+  if (!calibration || frames.length === 0) {
+    recMsg.textContent = 'Nothing recorded — is the camera seeing you?';
+    return;
+  }
+  const label = recLabel.value as MoveLabel;
+  const durationS = (frames.at(-1)!.t - frames[0].t) / 1000;
+  const note = [recNote.value.trim(), source === 'phone' ? `phone: ${phoneStatus?.lens ?? '?'}` : 'local camera']
+    .filter(Boolean)
+    .join(' · ');
+  const rec: Recording = {
+    version: 1,
+    label,
+    note,
+    fps: Math.round(frames.length / Math.max(durationS, 1e-3)),
+    calibration,
+    frames,
+  };
+  download(`hsh-${label}-${stamp()}.json`, serializeRecording(rec));
+  recMsg.textContent = `Saved ${frames.length} frames. Put the file in tests/fixtures/recordings/.`;
+}
+
+function download(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function stamp() {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+
+// ---------- wiring ----------
+
+function toggleDesk() {
+  desk.hidden = !desk.hidden;
+}
+
+$('desk-toggle').addEventListener('click', toggleDesk);
+$('recalibrate').addEventListener('click', recalibrate);
+sourceSel.addEventListener('change', () => void setSource(sourceSel.value as Source));
+diveMode.addEventListener('change', makeDetector);
+recBtn.addEventListener('click', toggleRecording);
+window.addEventListener('keydown', (e) => {
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+  if (e.code === 'KeyD') toggleDesk();
+  else if (e.code === 'KeyC') recalibrate();
+});
+
+void setSource('phone');
+requestAnimationFrame(frameLoop);

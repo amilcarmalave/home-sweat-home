@@ -24,7 +24,8 @@ describe('protocol', () => {
   });
 
   test.each([null, 42, 'x', {}, { type: 'frame', t: 1, c: 1, d: [1, 2] }, { type: 'nope' },
-    { type: 'ping', id: 'a', t: 1 }, { type: 'frame', t: 1, c: 1, d: Array(132).fill('x') }])(
+    { type: 'ping', id: 'a', t: 1 }, { type: 'frame', t: 1, c: 1, d: Array(132).fill('x') },
+    { type: 'status', fps: 30, procMs: 12, lens: 'x' }])(
     'parseMessage rejects %j', (raw) => {
       expect(parseMessage(raw)).toBeNull();
     });
@@ -35,7 +36,7 @@ describe('protocol', () => {
       { type: 'noPose', t: 1 },
       { type: 'ping', id: 1, t: 2 },
       { type: 'pong', id: 1, t: 2, remoteT: 3 },
-      { type: 'status', fps: 30, procMs: 12, lens: 'back ultra wide' },
+      { type: 'status', fps: 30, procMs: 12, lens: 'back ultra wide', aspect: 0.75 },
       { type: 'busy' },
     ];
     for (const m of valid) expect(parseMessage(JSON.parse(JSON.stringify(m)))).toEqual(m);

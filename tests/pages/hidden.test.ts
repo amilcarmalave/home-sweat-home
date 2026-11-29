@@ -7,9 +7,13 @@ import { expect, test } from 'vitest';
  * overrides the browser's [hidden] rule, which once left an invisible overlay
  * on top of the "Start camera" button and swallowed every click.
  */
-test('every [hidden] element on the tracking page computes display:none', () => {
-  const html = readFileSync(join(process.cwd(), 'tracking.html'), 'utf8');
-  const css = readFileSync(join(process.cwd(), 'src', 'tracking-page', 'style.css'), 'utf8');
+const PAGES: [string, string][] = [
+  ['display.html', 'src/display-page/style.css'],
+];
+
+test.each(PAGES)('every [hidden] element in %s computes display:none', (page, cssPath) => {
+  const html = readFileSync(join(process.cwd(), page), 'utf8');
+  const css = readFileSync(join(process.cwd(), cssPath), 'utf8');
   document.documentElement.innerHTML = html.replace(/<script[\s\S]*?<\/script>/g, '');
   const style = document.createElement('style');
   style.textContent = css;

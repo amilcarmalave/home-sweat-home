@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Home Sweat Home</title>
+    <link rel="stylesheet" href="./src/display-page/style.css" />
+  </head>
+  <body>
+    <main class="stage" id="stage">
+      <video id="video" playsinline muted hidden></video>
+      <canvas id="overlay"></canvas>
+
+      <div class="status-wrap">
+        <div id="status" class="status">Loading…</div>
+        <div id="substatus" class="substatus"></div>
+        <div id="progress" class="progress" hidden><div id="progress-bar"></div></div>
+        <button id="status-action" class="primary big" hidden></button>
+      </div>
+
+      <div id="pair" class="pair" hidden>
+        <canvas id="qr"></canvas>
+        <p>Scan with your phone's camera</p>
+        <code id="pair-url"></code>
+      </div>
+
+      <div id="flash" class="flash" hidden></div>
+
+      <div class="hud">
+        <div class="lane-track"><div id="lane-dot" class="lane-dot"></div></div>
+        <div class="chips">
+          <span class="chip" id="chip-crouch">crouch</span>
+          <span class="chip" id="chip-dive">dive</span>
+          <span class="chip" id="chip-arms">arms up</span>
+        </div>
+        <meter id="pace" min="0" max="1" value="0" title="run pace"></meter>
+        <div id="latency" class="latency">–</div>
+      </div>
+
+      <button id="desk-toggle" class="desk-toggle" title="Settings (D)">⚙</button>
+    </main>
+
+    <aside id="desk" class="desk" hidden>
+      <h2>Settings <small>(D)</small></h2>
+      <label class="row">Camera
+        <select id="source">
+          <option value="phone">Phone camera</option>
+          <option value="local">This device's camera</option>
+        </select>
+      </label>
+      <label class="row">Dive
+        <select id="dive-mode">
+          <option value="prone">Prone (stomach down)</option>
+          <option value="squatThrust">Squat thrust</option>
+        </select>
+      </label>
+      <button id="recalibrate">Recalibrate (C)</button>
+
+      <h3>Record a move</h3>
+      <label class="row">Move <select id="rec-label"></select></label>
+      <label class="row">Note <input id="rec-note" type="text" placeholder="optional" /></label>
+      <button id="rec-btn" disabled>Record</button>
+      <p id="rec-msg" class="small muted">Calibrate first. Recordings hold joint positions only, never video.</p>
+
+      <h3>Performance</h3>
+      <dl class="stats">
+        <dt>Latency</dt><dd id="stat-latency">–</dd>
+        <dt>Phone processing</dt><dd id="stat-proc">–</dd>
+        <dt>Network (one way)</dt><dd id="stat-net">–</dd>
+        <dt>Camera</dt><dd id="stat-fps">–</dd>
+        <dt>Lens</dt><dd id="stat-lens">–</dd>
+      </dl>
+      <p class="small muted">Latency = camera capture → detection on this screen.</p>
+
+      <h3>Event log</h3>
+      <ol id="event-log" class="log"></ol>
+    </aside>
+
+    <script type="module" src="./src/display-page/main.ts"></script>
+  </body>
+</html>

@@ -4,7 +4,7 @@ export default defineConfig({
   base: './',
   build: {
     rollupOptions: {
-      input: { main: 'index.html', tracking: 'tracking.html' },
+      input: { main: 'index.html', display: 'display.html' },
     },
   },
 });

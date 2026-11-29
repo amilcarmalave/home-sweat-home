@@ -9,7 +9,8 @@ export type Message =
   | { type: 'ping'; id: number; t: number }
   /** Phone → display; echoes the ping's t and adds the phone clock. */
   | { type: 'pong'; id: number; t: number; remoteT: number }
-  | { type: 'status'; fps: number; procMs: number; lens: string }
+  /** aspect = camera image width / height (portrait < 1). */
+  | { type: 'status'; fps: number; procMs: number; lens: string; aspect: number }
   /** Display → an extra phone that tried to connect. */
   | { type: 'busy' };
 
@@ -49,8 +50,8 @@ export function parseMessage(raw: unknown): Message | null {
     case 'pong':
       return isNum(m.id) && isNum(m.t) && isNum(m.remoteT) ? { type: 'pong', id: m.id, t: m.t, remoteT: m.remoteT } : null;
     case 'status':
-      return isNum(m.fps) && isNum(m.procMs) && typeof m.lens === 'string'
-        ? { type: 'status', fps: m.fps, procMs: m.procMs, lens: m.lens }
+      return isNum(m.fps) && isNum(m.procMs) && typeof m.lens === 'string' && isNum(m.aspect) && m.aspect > 0
+        ? { type: 'status', fps: m.fps, procMs: m.procMs, lens: m.lens, aspect: m.aspect }
         : null;
     case 'busy':
       return { type: 'busy' };
