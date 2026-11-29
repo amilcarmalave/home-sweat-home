@@ -1,11 +1,22 @@
 # Home Sweat Home
 
-A browser cardio game where your body is the controller: a laptop webcam watches you, and stepping, jumping, crouching, diving and posing drive a tiny runner through a giant house full of modern-life annoyances. Everything runs locally in the browser — camera video never leaves your computer.
+A browser cardio game where your body is the controller. Your phone's camera watches you (or the laptop's), and stepping, jumping, crouching, diving and posing drive the runner. Body tracking runs on the device; only joint positions (never video) travel from the phone to the laptop, directly over your Wi-Fi.
 
 ```
 npm install
-npm run dev    # dev server
-npm test       # unit tests
+npm run dev      # dev server (HTTPS, reachable on your Wi-Fi)
+npm test         # unit tests
+npm run deploy   # publish to GitHub Pages (gh-pages branch)
 ```
+
+## Playing with your phone as the camera
+
+1. On the laptop open **display.html**: the Pages site, or the dev server's `https://<laptop-ip>:5173/display.html` (Vite prints it as "Network").
+2. Scan the QR code with the phone and tap **Start camera**.
+   - Dev server only: the phone warns about the certificate the first time — tap *Advanced → Proceed*. (Same on the laptop.)
+3. Prop the phone up: ultra-wide lens → sideways about 2 m away; main lens → upright, stand 2.5–3 m back.
+4. Stand still in full view — it calibrates by itself — then move!
+
+Phone and laptop must be on the same Wi-Fi (not a guest network) with no VPN. Press **D** on the display for settings, recording and performance details.
 
 Design: `docs/superpowers/specs/2026-11-29-home-sweat-home-design.md`
