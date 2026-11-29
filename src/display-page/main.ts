@@ -330,7 +330,9 @@ function drawStage(now: number) {
 function renderHud(s: ControllerState, now: number) {
   $('lane-dot').style.left = `${50 + s.laneX * 50}%`;
   $('chip-crouch').classList.toggle('on', s.crouch);
-  $('chip-dive').classList.toggle('on', s.dive);
+  const run = $('chip-run');
+  run.textContent = s.runState;
+  run.dataset.state = s.runState;
   $('chip-arms').classList.toggle('on', s.armsUp);
   $<HTMLMeterElement>('pace').value = s.runPace;
 

@@ -1,109 +1,123 @@
-import type { ActionEvent } from '../input/types';
+import type { ActionEvent, RunState } from '../input/types';
 import type { Calibration } from './calibration';
 import type { DetectorConfig } from './config';
-import { LM, ankleCenter, hipCenter, torsoLength, type PoseFrame } from './pose';
+import { LM, hipCenter, torsoLength, type PoseFrame } from './pose';
 
 interface Sample {
   t: number;
   hipY: number;
-  ankleY: number;
-  ankleLY: number;
-  ankleRY: number;
 }
 
 const VELOCITY_WINDOW_MS = 100;
-const HISTORY_MS = 600;
-/** Each foot's floor level = its lowest point (largest y) over this window. */
-const FLOOR_WINDOW_MS = 500;
-/** Re-arm after this long without vertical motion even if the feet landed elsewhere. */
+const HISTORY_MS = 300;
+/** Re-arm after this long without vertical motion even if the player landed elsewhere. */
 const SETTLED_REARM_MS = 300;
+/** How quickly the standing-height baseline follows slow drift (moving closer/farther). */
+const BASELINE_FOLLOW = 0.05;
+const BASELINE_STILL_TORSO_PER_SEC = 0.3;
+const BASELINE_BAND_TORSO = 0.15;
 
 /**
- * Time-based motion detection: jumps (on takeoff) and running-in-place pace.
- * Uses timestamps rather than frame counts, so it works at any frame rate.
+ * Time-based motion: jumps (on takeoff, judged from the hips) and running in
+ * place (steps from alternating knee lifts or hip bounces). Any frame rate.
  */
 export class MotionTracker {
   private readonly cal: Calibration;
   private readonly cfg: DetectorConfig;
   private history: Sample[] = [];
   private armed = true;
-  private preJumpAnkleY = 0;
   private settledSince: number | null = null;
+  /** Standing hip height (image y), following slow drift. */
+  private baselineY: number;
   private kneeUp: Record<'L' | 'R', boolean> = { L: false, R: false };
   private lastLiftSide: 'L' | 'R' | null = null;
-  private steps: number[] = [];
+  private kneeSteps: number[] = [];
+  private bounceSteps: number[] = [];
+  private bounceDir: 'up' | 'down' | null = null;
+  private bounceExtreme = 0;
+  private bounceTrough = 0;
 
   constructor(cal: Calibration, cfg: DetectorConfig) {
     this.cal = cal;
     this.cfg = cfg;
+    this.baselineY = cal.hipY;
   }
 
   update(f: PoseFrame, armsUp: boolean): ActionEvent[] {
     const last = this.history.at(-1);
     if (last && f.t - last.t > this.cfg.maxFrameGapMs) this.reset();
 
-    const sample: Sample = {
-      t: f.t,
-      hipY: hipCenter(f).y,
-      ankleY: ankleCenter(f).y,
-      ankleLY: f.landmarks[LM.L_ANKLE].y,
-      ankleRY: f.landmarks[LM.R_ANKLE].y,
-    };
-    const ref = this.referenceSample(f.t);
+    const sample: Sample = { t: f.t, hipY: hipCenter(f).y };
+    const ref = this.history.find((s) => f.t - s.t <= VELOCITY_WINDOW_MS) ?? this.history.at(-1);
     this.history.push(sample);
     this.history = this.history.filter((s) => f.t - s.t <= HISTORY_MS);
 
     this.trackKnees(f);
-    return ref ? this.detectJump(sample, ref, armsUp) : [];
-  }
-
-  /** Oldest sample within the velocity window, else the most recent one. */
-  private referenceSample(now: number): Sample | undefined {
-    return this.history.find((s) => now - s.t <= VELOCITY_WINDOW_MS) ?? this.history.at(-1);
-  }
-
-  private detectJump(s: Sample, ref: Sample, armsUp: boolean): ActionEvent[] {
-    const dt = (s.t - ref.t) / 1000;
+    this.trackBounce(sample);
+    if (!ref) return [];
+    const dt = (sample.t - ref.t) / 1000;
     if (dt <= 0) return [];
-    // Upward velocity is positive (y grows downward), in torso lengths per second.
-    const hipUp = (ref.hipY - s.hipY) / dt / this.cal.torsoLen;
-    const ankleUp = (ref.ankleY - s.ankleY) / dt / this.cal.torsoLen;
-    // Both feet must leave together: jogging lifts one foot at a time.
-    const slowerFootUp =
-      Math.min(ref.ankleLY - s.ankleLY, ref.ankleRY - s.ankleRY) / dt / this.cal.torsoLen;
-    // ...and both must actually be off their recent floor level (a jogger's planted foot never is).
-    const recent = this.history.filter((h) => s.t - h.t <= FLOOR_WINDOW_MS);
-    const floorL = Math.max(...recent.map((h) => h.ankleLY));
-    const floorR = Math.max(...recent.map((h) => h.ankleRY));
-    const lowerFootLift = Math.min(floorL - s.ankleLY, floorR - s.ankleRY) / this.cal.torsoLen;
+    // Torso lengths per second; upward is positive (image y grows downward).
+    const hipUp = (ref.hipY - sample.hipY) / dt / this.cal.torsoLen;
+    const events = this.detectJump(sample, hipUp, armsUp);
+    this.followBaseline(sample, hipUp);
+    return events;
+  }
 
+  private detectJump(s: Sample, hipUp: number, armsUp: boolean): ActionEvent[] {
+    const aboveStanding = (this.baselineY - s.hipY) / this.cal.torsoLen;
     if (this.armed) {
-      if (
-        hipUp >= this.cfg.jumpHipVelTorsoPerSec &&
-        slowerFootUp >= this.cfg.jumpAnkleVelTorsoPerSec &&
-        lowerFootLift >= this.cfg.jumpLiftTorso
-      ) {
+      if (hipUp >= this.cfg.jumpHipVelTorsoPerSec && aboveStanding >= this.cfg.jumpAboveStandingTorso) {
         this.armed = false;
-        this.preJumpAnkleY = ref.ankleY;
+        this.settledSince = null;
         return [{ type: 'jump', big: armsUp, t: s.t }];
       }
       return [];
     }
-
-    const still =
-      Math.abs(hipUp) < 0.25 * this.cfg.jumpHipVelTorsoPerSec &&
-      Math.abs(ankleUp) < 0.25 * this.cfg.jumpAnkleVelTorsoPerSec;
-    if (!still) {
-      this.settledSince = null;
-      return [];
-    }
-    this.settledSince ??= s.t;
-    const backOnFloor = Math.abs(s.ankleY - this.preJumpAnkleY) <= this.cfg.jumpRearmTorso * this.cal.torsoLen;
-    if (backOnFloor || s.t - this.settledSince >= SETTLED_REARM_MS) {
+    // Re-arm once back down near standing height, or after a still moment (landed elsewhere).
+    const landed = aboveStanding < this.cfg.jumpAboveStandingTorso / 2;
+    const still = Math.abs(hipUp) < 0.25 * this.cfg.jumpHipVelTorsoPerSec;
+    if (still) this.settledSince ??= s.t;
+    else this.settledSince = null;
+    if (landed || (this.settledSince !== null && s.t - this.settledSince >= SETTLED_REARM_MS)) {
       this.armed = true;
       this.settledSince = null;
     }
     return [];
+  }
+
+  /** Let the standing height follow slow drift, but never crouches or jumps. */
+  private followBaseline(s: Sample, hipUp: number): void {
+    const near = Math.abs(s.hipY - this.baselineY) / this.cal.torsoLen <= BASELINE_BAND_TORSO;
+    if (this.armed && near && Math.abs(hipUp) < BASELINE_STILL_TORSO_PER_SEC) {
+      this.baselineY += (s.hipY - this.baselineY) * BASELINE_FOLLOW;
+    }
+  }
+
+  /** A hip bounce = rise then fall of at least bounceTorso; each one counts as a step. */
+  private trackBounce(s: Sample): void {
+    const p = this.cfg.bounceTorso * this.cal.torsoLen;
+    if (this.bounceDir === null) {
+      this.bounceDir = 'down';
+      this.bounceExtreme = s.hipY;
+      return;
+    }
+    if (this.bounceDir === 'up') {
+      if (s.hipY < this.bounceExtreme) this.bounceExtreme = s.hipY;
+      else if (s.hipY - this.bounceExtreme >= p) {
+        // Came down from a peak: a step if the rise was running-sized.
+        const rise = (this.bounceTrough - this.bounceExtreme) / this.cal.torsoLen;
+        if (rise <= this.cfg.bounceMaxTorso) this.bounceSteps.push(s.t);
+        this.bounceDir = 'down';
+        this.bounceExtreme = s.hipY;
+      }
+    } else if (s.hipY > this.bounceExtreme) {
+      this.bounceExtreme = s.hipY;
+    } else if (this.bounceExtreme - s.hipY >= p) {
+      this.bounceTrough = this.bounceExtreme;
+      this.bounceDir = 'up';
+      this.bounceExtreme = s.hipY;
+    }
   }
 
   private trackKnees(f: PoseFrame): void {
@@ -120,17 +134,30 @@ export class MotionTracker {
     for (const side of ['L', 'R'] as const) {
       const other = side === 'L' ? 'R' : 'L';
       if (up[side] && !this.kneeUp[side] && !up[other]) {
-        if (this.lastLiftSide && this.lastLiftSide !== side) this.steps.push(f.t);
+        if (this.lastLiftSide && this.lastLiftSide !== side) this.kneeSteps.push(f.t);
         this.lastLiftSide = side;
       }
     }
     this.kneeUp = up;
   }
 
+  /** Steps per second over the pace window: the stronger of knee lifts and hip bounces. */
+  stepsPerSec(now: number): number {
+    const w = this.cfg.paceWindowMs;
+    this.kneeSteps = this.kneeSteps.filter((t) => now - t <= w);
+    this.bounceSteps = this.bounceSteps.filter((t) => now - t <= w);
+    return Math.max(this.kneeSteps.length, this.bounceSteps.length) / (w / 1000);
+  }
+
   runPace(now: number): number {
-    this.steps = this.steps.filter((t) => now - t <= this.cfg.paceWindowMs);
-    const perSec = this.steps.length / (this.cfg.paceWindowMs / 1000);
-    return Math.min(1, Math.max(0, perSec / this.cfg.fullPaceStepsPerSec));
+    return Math.min(1, Math.max(0, this.stepsPerSec(now) / this.cfg.fullPaceStepsPerSec));
+  }
+
+  runState(now: number): RunState {
+    const sps = this.stepsPerSec(now);
+    if (sps >= this.cfg.runStepsPerSec) return 'running';
+    if (sps >= this.cfg.jogStepsPerSec) return 'jogging';
+    return 'standing';
   }
 
   reset(): void {
@@ -139,5 +166,8 @@ export class MotionTracker {
     this.settledSince = null;
     this.kneeUp = { L: false, R: false };
     this.lastLiftSide = null;
+    this.kneeSteps = [];
+    this.bounceSteps = [];
+    this.bounceDir = null;
   }
 }

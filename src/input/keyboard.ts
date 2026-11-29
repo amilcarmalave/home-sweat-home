@@ -44,6 +44,7 @@ export class KeyboardController implements Controller {
       dive: this.held.has('KeyZ'),
       armsUp: this.held.has('KeyA'),
       runPace: this.held.has('KeyR') ? 1 : 0,
+      runState: this.held.has('KeyR') ? 'running' : 'standing',
       events,
     };
   }

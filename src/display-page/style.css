@@ -116,6 +116,9 @@ select, input { padding: 4px 8px; border-radius: 8px; border: 1px solid var(--li
 .chips { display: flex; gap: 8px; }
 .chip { padding: 4px 14px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); font-size: clamp(14px, 1.6vw, 20px); }
 .chip.on { background: var(--on); border-color: var(--on); color: #fff; }
+.chip.run { min-width: 7.5em; text-align: center; text-transform: capitalize; }
+.chip.run[data-state='jogging'] { background: var(--warn); border-color: var(--warn); color: #111; }
+.chip.run[data-state='running'] { background: var(--accent); border-color: var(--accent); color: #fff; }
 meter { width: 100%; height: 14px; }
 .latency { font-size: clamp(16px, 1.8vw, 24px); font-variant-numeric: tabular-nums; font-weight: 700; }
 .good { color: var(--on); }

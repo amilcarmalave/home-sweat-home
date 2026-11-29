@@ -7,6 +7,9 @@ export type ActionEvent =
   | { type: 'jump'; big: boolean; t: number }
   | { type: 'dive'; t: number };
 
+/** Running in place, bucketed: drives game speed. */
+export type RunState = 'standing' | 'jogging' | 'running';
+
 export interface ControllerState {
   /** -1..+1, continuous; negative = player's left (screen left, mirrored). */
   laneX: number;
@@ -16,6 +19,7 @@ export interface ControllerState {
   armsUp: boolean;
   /** Running-in-place intensity, 0..1. */
   runPace: number;
+  runState: RunState;
   tracked: boolean;
   /** 0..1 */
   confidence: number;
@@ -35,6 +39,7 @@ export const IDLE_STATE: Readonly<Omit<ControllerState, 'events'>> = Object.free
   dive: false,
   armsUp: false,
   runPace: 0,
+  runState: 'standing',
   tracked: true,
   confidence: 1,
 });

@@ -18,6 +18,7 @@ export class PoseActionDetector implements Controller {
   private reading: PostureReading | null = null;
   private lastVisibleT = -Infinity;
   private lastWasLow = false;
+  private crouchLatched = false;
   private latestVisible = false;
   private teleportCount = 0;
   private reportedDive = false;
@@ -37,7 +38,7 @@ export class PoseActionDetector implements Controller {
 
   update(f: PoseFrame): void {
     this._lastCaptureT = f.captureT;
-    const r = readPosture(f, this.cal, this.cfg);
+    let r = readPosture(f, this.cal, this.cfg);
     this.latestVisible = r.visible;
     if (!r.visible) return;
 
@@ -48,7 +49,10 @@ export class PoseActionDetector implements Controller {
       this.motion.reset();
     }
     this.teleportCount = 0;
-    this.reading = r;
+    // Hysteresis: enter below crouchKneeGapRatio, leave only above crouchExitKneeGapRatio.
+    this.crouchLatched = !r.dive && r.kneeGapRatio < (this.crouchLatched ? this.cfg.crouchExitKneeGapRatio : this.cfg.crouchKneeGapRatio);
+    this.reading = { ...r, crouch: this.crouchLatched };
+    r = this.reading;
     this.lastVisibleT = f.t;
     this.lastWasLow = r.crouch || r.dive;
     this.events.push(...this.motion.update(f, r.armsUp));
@@ -61,7 +65,7 @@ export class PoseActionDetector implements Controller {
 
     // A visible last frame only counts while frames keep coming (the source may have stalled).
     if (r && this.latestVisible && sinceVisible <= this.cfg.lostGraceMs) {
-      state = { ...this.fromReading(r), runPace: this.motion.runPace(now) };
+      state = { ...this.fromReading(r), runPace: this.motion.runPace(now), runState: this.motion.runState(now) };
     } else if (r && !this.latestVisible && this.lastWasLow && sinceVisible <= this.cfg.lowLossHoldMs) {
       // Dropped below the frame from a crouch/dive: treat as a dive.
       state = { ...this.fromReading(r), crouch: false, dive: true };
@@ -70,7 +74,7 @@ export class PoseActionDetector implements Controller {
     } else {
       state = {
         laneX: r?.laneX ?? 0, crouch: false, dive: false, armsUp: false,
-        runPace: 0, tracked: false, confidence: 0,
+        runPace: 0, runState: 'standing', tracked: false, confidence: 0,
       };
     }
 
@@ -85,7 +89,7 @@ export class PoseActionDetector implements Controller {
   private fromReading(r: PostureReading): Omit<ControllerState, 'events'> {
     return {
       laneX: r.laneX, crouch: r.crouch, dive: r.dive, armsUp: r.armsUp,
-      runPace: 0, tracked: true, confidence: r.confidence,
+      runPace: 0, runState: 'standing', tracked: true, confidence: r.confidence,
     };
   }
 

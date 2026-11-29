@@ -80,6 +80,29 @@ describe('MotionTracker jumps', () => {
     expect(feed(new MotionTracker(cal, DEFAULT_CONFIG), jogFrames(standing(), 30))).toHaveLength(0);
   });
 
+  test('standing up fast from a deep crouch is not a jump', () => {
+    const poses = [
+      ...repeat(crouching(), 10),
+      ...Array.from({ length: 3 }, (_, i) => lerpPose(crouching(), standing(), (i + 1) / 3)),
+      ...repeat(standing(), 15),
+    ];
+    expect(feed(new MotionTracker(cal, DEFAULT_CONFIG), seq(poses, 30))).toHaveLength(0);
+  });
+
+  test('a jump counts even when the ankles barely move (low camera)', () => {
+    // Hips rise 0.07 in 100 ms; ankles move only 0.02, later — as in the owner's recording.
+    const frames: PoseFrame[] = [];
+    for (let ms = 0; ms <= 900; ms += 55) {
+      const j = ms - 300;
+      const hip = j < 0 ? 0 : j < 100 ? (0.07 * j) / 100 : j < 250 ? 0.07 : j < 400 ? 0.07 * (1 - (j - 250) / 150) : 0;
+      const foot = j < 100 ? 0 : j < 250 ? 0.02 : 0;
+      let pose = shift(standing(), 0, -hip, [0, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]);
+      pose = shift(pose, 0, -foot, [27, 28, 29, 30, 31, 32]);
+      frames.push({ captureT: ms, t: ms + 30, landmarks: pose });
+    }
+    expect(feed(new MotionTracker(cal, DEFAULT_CONFIG), frames)).toHaveLength(1);
+  });
+
   test('frame gap does not create a jump', () => {
     const m = new MotionTracker(cal, DEFAULT_CONFIG);
     feed(m, seq(repeat(standing(), 10), 30));
@@ -139,6 +162,23 @@ describe('MotionTracker run pace', () => {
 
   test('knee lifts are not jumps', () => {
     expect(feed(new MotionTracker(cal, DEFAULT_CONFIG), runFrames(2000, 333))).toHaveLength(0);
+  });
+});
+
+describe('run state', () => {
+  const stateAfter = (frames: PoseFrame[]) => {
+    const m = new MotionTracker(cal, DEFAULT_CONFIG);
+    feed(m, frames);
+    return m.runState(frames.at(-1)!.t);
+  };
+  test('standing still → standing', () => expect(stateAfter(seq(repeat(standing(), 90), 30))).toBe('standing'));
+  test('bouncy jog at ~2 steps/s → jogging', () => expect(stateAfter(jogFrames(standing(), 30, 3000, 500))).toBe('jogging'));
+  test('fast steps at 3 steps/s → running', () => expect(stateAfter(jogFrames(standing(), 30, 3000, 333))).toBe('running'));
+  test('stops → standing again after the window', () => {
+    const m = new MotionTracker(cal, DEFAULT_CONFIG);
+    const frames = jogFrames(standing(), 30, 3000, 333);
+    feed(m, frames);
+    expect(m.runState(frames.at(-1)!.t + 2100)).toBe('standing');
   });
 });
 

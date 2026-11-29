@@ -93,3 +93,24 @@ describe('PoseActionDetector frame starvation', () => {
     expect(later.crouch).toBe(false);
   });
 });
+
+describe('PoseActionDetector crouch hysteresis', () => {
+  const lerp = (k: number) =>
+    crouching().map((l, i) => ({ ...l, x: l.x + (standing()[i].x - l.x) * k, y: l.y + (standing()[i].y - l.y) * k }));
+
+  test('wobbling near the crouch threshold stays one crouch', () => {
+    const poses = [...repeat(standing(), 5), ...Array.from({ length: 12 }, (_, i) => lerp(i % 2 ? 0.75 : 0.6))];
+    let entries = 0;
+    let prev = false;
+    for (const s of run(new PoseActionDetector(cal), seq(poses, 30))) {
+      if (s.state.crouch && !prev) entries++;
+      prev = s.state.crouch;
+    }
+    expect(entries).toBe(1);
+  });
+
+  test('standing back up ends the crouch', () => {
+    const states = run(new PoseActionDetector(cal), seq([...repeat(crouching(), 5), ...repeat(standing(), 3)], 30));
+    expect(states.at(-1)!.state.crouch).toBe(false);
+  });
+});

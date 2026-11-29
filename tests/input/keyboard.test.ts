@@ -60,6 +60,7 @@ describe('KeyboardController', () => {
 
     key(target, 'keydown', 'KeyR');
     expect(kb.poll(0).runPace).toBe(1);
+    expect(kb.poll(0).runState).toBe('running');
     key(target, 'keyup', 'KeyR');
     expect(kb.poll(0).runPace).toBe(0);
   });

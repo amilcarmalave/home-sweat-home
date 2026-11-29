@@ -10,6 +10,8 @@ export interface PostureReading {
   hipX: number;
   laneX: number;
   crouch: boolean;
+  /** Knee-to-hip gap as a fraction of the standing gap (1 = standing). */
+  kneeGapRatio: number;
   dive: boolean;
   armsUp: boolean;
   confidence: number;
@@ -23,7 +25,7 @@ export function readPosture(f: PoseFrame, cal: Calibration, cfg: DetectorConfig)
   const hip = hipCenter(f);
   const shoulder = shoulderCenter(f);
 
-  const laneX = clamp((hip.x - cal.centerX) / (cfg.laneSpanShoulders * cal.shoulderWidth), -1, 1);
+  const laneX = clamp((hip.x - cfg.laneCenterX) / (cfg.laneSpanShoulders * cal.shoulderWidth), -1, 1);
 
   const torsoAngle = (Math.atan2(Math.abs(shoulder.y - hip.y), Math.abs(shoulder.x - hip.x)) * 180) / Math.PI;
   const horizontal = torsoAngle <= cfg.proneMaxTorsoAngleDeg;
@@ -40,7 +42,13 @@ export function readPosture(f: PoseFrame, cal: Calibration, cfg: DetectorConfig)
   const proneSideways = horizontal && lowLegs;
   const proneForward = shoulder.y > cal.kneeY;
   const dive = cfg.diveMode === 'prone' ? proneSideways || proneForward : lowLegs && wristsBelowKnees;
-  const crouch = lowLegs && !dive;
+  // Knee-to-hip gap in live torso lengths: shrinks in a crouch, ignores the (often blurry)
+  // feet, and does not change with distance to the camera.
+  const torso = Math.max(torsoLength(f), 1e-6);
+  const kneeGap = ((lm[LM.L_KNEE].y + lm[LM.R_KNEE].y) / 2 - hip.y) / torso;
+  const standingKneeGap = (cal.kneeY - cal.hipY) / cal.torsoLen;
+  const kneeGapRatio = kneeGap / standingKneeGap;
+  const crouch = kneeGapRatio < cfg.crouchKneeGapRatio && !dive;
 
   const armsLine = lm[LM.NOSE].y - cfg.armsUpAboveNoseTorso * cal.torsoLen;
   const armsUp = lm[LM.L_WRIST].y < armsLine && lm[LM.R_WRIST].y < armsLine;
@@ -49,15 +57,18 @@ export function readPosture(f: PoseFrame, cal: Calibration, cfg: DetectorConfig)
   const keyVis = keyVisibility(f);
   const torsoVis = minVisibility(f, TORSO_LANDMARKS);
   const proneVisible = cfg.diveMode === 'prone' && horizontal && torsoVis >= cfg.minVisibility;
-  const visible = keyVis >= cfg.minVisibility || proneVisible;
+  // Feet are optional: crouch and jump are judged from hips, knees and shoulders.
+  const kneesVis = Math.min(torsoVis, minVisibility(f, [LM.L_KNEE, LM.R_KNEE]));
+  const visible = keyVis >= cfg.minVisibility || kneesVis >= cfg.minVisibility || proneVisible;
 
   return {
     visible,
     hipX: hip.x,
     laneX,
     crouch,
+    kneeGapRatio,
     dive,
     armsUp,
-    confidence: keyVis >= cfg.minVisibility ? keyVis : proneVisible ? torsoVis : keyVis,
+    confidence: keyVis >= cfg.minVisibility ? keyVis : kneesVis >= cfg.minVisibility ? kneesVis : proneVisible ? torsoVis : keyVis,
   };
 }

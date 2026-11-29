@@ -70,8 +70,12 @@ describe('readPosture', () => {
     expect(p.dive).toBe(true);
   });
 
-  test('standing with ankles hidden is not visible', () => {
-    expect(read(hidden(standing(), ANKLES_AND_FEET)).visible).toBe(false);
+  test('standing with feet out of view is still tracked (knees suffice)', () => {
+    expect(read(hidden(standing(), ANKLES_AND_FEET)).visible).toBe(true);
+  });
+
+  test('nothing below the shoulders visible → not visible', () => {
+    expect(read(hidden(standing(), [23, 24, 25, 26, 27, 28, 29, 30, 31, 32])).visible).toBe(false);
   });
 
   test('squat thrust is dive only in squatThrust mode', () => {
@@ -84,6 +88,17 @@ describe('readPosture', () => {
   test('plain crouch is not a dive in squatThrust mode', () => {
     const p = read(crouching(), { ...DEFAULT_CONFIG, diveMode: 'squatThrust' });
     expect(p.dive).toBe(false);
+    expect(p.crouch).toBe(true);
+  });
+
+  test('lanes are centered on the camera picture, not the calibration spot', () => {
+    const offCenterCal = calibrateOn(shift(standing(), 0.25, 0));
+    expect(readPosture(frame(standing()), offCenterCal, DEFAULT_CONFIG).laneX).toBeCloseTo(0, 5);
+  });
+
+  test('deep crouch with feet out of view is visible and a crouch', () => {
+    const p = read(hidden(crouching(), ANKLES_AND_FEET));
+    expect(p.visible).toBe(true);
     expect(p.crouch).toBe(true);
   });
 

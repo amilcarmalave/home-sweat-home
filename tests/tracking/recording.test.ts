@@ -42,6 +42,6 @@ describe('recording', () => {
 
   test('replay honors config overrides', () => {
     // An impossible crouch threshold means no crouch is ever detected.
-    expect(replay(syntheticRecording(), { crouchLegRatio: 0 }).crouch).toBe(0);
+    expect(replay(syntheticRecording(), { crouchKneeGapRatio: 0 }).crouch).toBe(0);
   });
 });
