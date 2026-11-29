@@ -23,9 +23,13 @@ describe('rooms', () => {
     expect(roomFromUrl('https://x/camera.html?room=abcd23451')).toBeNull();
   });
 
-  test('second phone is rejected', () => {
-    expect(acceptConnection('peer1', 'peer2')).toBe('reject');
-    expect(acceptConnection(null, 'peer2')).toBe('accept');
+  test('second phone is rejected while the first is live', () => {
+    expect(acceptConnection('peer1', 'connected')).toBe('reject');
+    expect(acceptConnection(null, 'waiting')).toBe('accept');
+  });
+
+  test('a stale phone is replaced by the reconnecting one', () => {
+    expect(acceptConnection('peer1', 'stale')).toBe('replace');
   });
 
   test('link goes stale after 2 s of silence', () => {

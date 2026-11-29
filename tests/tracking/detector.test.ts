@@ -82,3 +82,14 @@ describe('PoseActionDetector posture', () => {
     expect(det.lastCaptureT).toBe(100);
   });
 });
+
+describe('PoseActionDetector frame starvation', () => {
+  test('no new frames for longer than the grace period → not tracked', () => {
+    const det = new PoseActionDetector(cal);
+    det.update({ t: 1000, captureT: 970, landmarks: crouching() });
+    expect(det.poll(1010).crouch).toBe(true);
+    const later = det.poll(2000);
+    expect(later.tracked).toBe(false);
+    expect(later.crouch).toBe(false);
+  });
+});

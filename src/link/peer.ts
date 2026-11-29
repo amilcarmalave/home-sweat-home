@@ -15,7 +15,10 @@ export interface DisplayHandlers {
   onMessage(m: Message, from: string): void;
   onConnect(from: string): void;
   onDisconnect(from: string): void;
+  /** Peer-level errors (pairing service, id clash). */
   onError(e: unknown): void;
+  /** Errors on one phone's connection. */
+  onConnError?(e: unknown, from: string): void;
 }
 
 /** The display (laptop) waits for phones under a room-specific peer id. */
@@ -24,6 +27,8 @@ export interface DisplayLink extends Link {
   setActive(id: string | null): void;
   /** Tell an extra phone the display is busy, then close it. */
   reject(id: string): void;
+  /** Close one phone's connection (e.g. a stale one being replaced). */
+  drop(id: string): void;
 }
 
 export function hostDisplay(room: string, h: DisplayHandlers): DisplayLink {
@@ -33,6 +38,10 @@ export function hostDisplay(room: string, h: DisplayHandlers): DisplayLink {
 
   peer.on('open', () => h.onReady());
   peer.on('error', (e) => h.onError(e));
+  // Lost the pairing service (not the phone): reconnect so new phones can still find us.
+  peer.on('disconnected', () => {
+    if (!peer.destroyed) peer.reconnect();
+  });
   peer.on('connection', (conn) => {
     conns.set(conn.connectionId, conn);
     conn.on('open', () => h.onConnect(conn.connectionId));
@@ -45,7 +54,7 @@ export function hostDisplay(room: string, h: DisplayHandlers): DisplayLink {
       if (active === conn) active = null;
       h.onDisconnect(conn.connectionId);
     });
-    conn.on('error', (e) => h.onError(e));
+    conn.on('error', (e) => h.onConnError?.(e, conn.connectionId));
   });
 
   return {
@@ -57,6 +66,9 @@ export function hostDisplay(room: string, h: DisplayHandlers): DisplayLink {
       if (!conn) return;
       if (conn.open) void conn.send({ type: 'busy' } satisfies Message);
       setTimeout(() => conn.close(), 500);
+    },
+    drop(id) {
+      conns.get(id)?.close();
     },
     setActive(id) {
       active = id ? (conns.get(id) ?? null) : null;

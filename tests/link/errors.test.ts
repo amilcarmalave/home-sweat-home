@@ -10,6 +10,9 @@ describe('describeLinkError', () => {
     ['server-error', "Can't reach the pairing service"],
     ['webrtc', "Phone and laptop can't see each other"],
     ['browser-incompatible', "This browser can't connect"],
+    ['unavailable-id', 'Display already open'],
+    ['disconnected', "Can't reach the pairing service"],
+    ['negotiation-failed', "Phone and laptop can't see each other"],
   ])('%s has a specific title', (type, title) => {
     expect(describeLinkError(peerErr(type)).title).toBe(title);
   });
@@ -26,4 +29,13 @@ describe('describeLinkError', () => {
     expect(d.title).toBe('Connection failed');
     expect(d.detail).toContain('boom');
   });
+});
+
+test('isFatalDisplayError: only peer-level failures stop the display', async () => {
+  const { isFatalDisplayError } = await import('../../src/link/errors');
+  expect(isFatalDisplayError(peerErr('unavailable-id'))).toBe(true);
+  expect(isFatalDisplayError(peerErr('browser-incompatible'))).toBe(true);
+  expect(isFatalDisplayError(peerErr('negotiation-failed'))).toBe(false);
+  expect(isFatalDisplayError(peerErr('connection-closed'))).toBe(false);
+  expect(isFatalDisplayError(peerErr('network'))).toBe(false);
 });

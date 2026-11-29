@@ -26,6 +26,7 @@ let link: Link | null = null;
 let lastFrame: PoseFrame | null = null;
 let statusTimer = 0;
 let wakeLock: { release(): Promise<void> } | null = null;
+let busy = false;
 
 function savedLens(): string | undefined {
   try {
@@ -76,7 +77,12 @@ async function startCamera(deviceId?: string) {
     });
   } catch (err) {
     if (deviceId) {
-      // The saved lens may be gone (different phone, revoked permission): fall back to the default back camera.
+      // The saved lens may be gone (different phone, revoked permission): forget it and use the default back camera.
+      try {
+        localStorage.removeItem(LENS_KEY);
+      } catch {
+        // ignore
+      }
       return startCamera(undefined);
     }
     throw err;
@@ -108,14 +114,19 @@ function connect() {
   setLinkState('Connecting…', '');
   link = joinDisplay(room, {
     onOpen: () => setLinkState('Connected — look at your laptop', 'ok'),
-    onClose: () => setLinkState('Disconnected — scan the QR code again', 'bad'),
+    onClose: () => {
+      if (!busy) setLinkState('Disconnected — scan the QR code again', 'bad');
+    },
     onError: (e) => {
       const d = describeLinkError(e);
       setLinkState(`${d.title}. ${d.detail}`, 'bad');
     },
     onMessage: (m) => {
       if (m.type === 'ping') link?.send({ type: 'pong', id: m.id, t: m.t, remoteT: performance.now() });
-      else if (m.type === 'busy') setLinkState('Another phone is already connected to this display', 'bad');
+      else if (m.type === 'busy') {
+        busy = true;
+        setLinkState('Another phone is already connected to this display', 'bad');
+      }
     },
   });
   statusTimer = window.setInterval(() => {
@@ -142,8 +153,8 @@ async function keepAwake() {
 }
 
 function render() {
-  const w = canvas.clientWidth * devicePixelRatio;
-  const h = canvas.clientHeight * devicePixelRatio;
+  const w = Math.round(canvas.clientWidth * devicePixelRatio);
+  const h = Math.round(canvas.clientHeight * devicePixelRatio);
   if (canvas.width !== w || canvas.height !== h) {
     canvas.width = w;
     canvas.height = h;

@@ -59,9 +59,10 @@ export class PoseActionDetector implements Controller {
     const r = this.reading;
     let state: Omit<ControllerState, 'events'>;
 
-    if (r && this.latestVisible) {
+    // A visible last frame only counts while frames keep coming (the source may have stalled).
+    if (r && this.latestVisible && sinceVisible <= this.cfg.lostGraceMs) {
       state = { ...this.fromReading(r), runPace: this.motion.runPace(now) };
-    } else if (r && this.lastWasLow && sinceVisible <= this.cfg.lowLossHoldMs) {
+    } else if (r && !this.latestVisible && this.lastWasLow && sinceVisible <= this.cfg.lowLossHoldMs) {
       // Dropped below the frame from a crouch/dive: treat as a dive.
       state = { ...this.fromReading(r), crouch: false, dive: true };
     } else if (r && sinceVisible <= this.cfg.lostGraceMs) {

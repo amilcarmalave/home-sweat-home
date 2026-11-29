@@ -25,9 +25,13 @@ export function roomFromUrl(href: string): string | null {
   return room && ROOM_RE.test(room) ? room : null;
 }
 
-/** Only one phone per display: the first one wins. */
-export function acceptConnection(current: string | null, _incoming: string): 'accept' | 'reject' {
-  return current === null ? 'accept' : 'reject';
+/**
+ * Only one phone per display: a live phone keeps its place, but a stale one
+ * (screen locked, page reopened) is replaced by the phone connecting now.
+ */
+export function acceptConnection(current: string | null, currentStatus: LinkStatus): 'accept' | 'reject' | 'replace' {
+  if (current === null) return 'accept';
+  return currentStatus === 'stale' ? 'replace' : 'reject';
 }
 
 export type LinkStatus = 'waiting' | 'connected' | 'stale';

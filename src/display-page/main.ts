@@ -1,6 +1,7 @@
 import QRCode from 'qrcode';
 import type { ControllerState } from '../input/types';
-import { describeLinkError } from '../link/errors';
+import { describeLinkError, isFatalDisplayError } from '../link/errors';
+import { FrameGate } from '../link/frameGate';
 import { ClockSync } from '../link/clockSync';
 import { hostDisplay, type DisplayLink } from '../link/peer';
 import { decodeFrame, type Message } from '../link/protocol';
@@ -52,7 +53,8 @@ let phoneStatus: Extract<Message, { type: 'status' }> | null = null;
 let linkError: { title: string; detail: string } | null = null;
 let pingTimer = 0;
 let pingId = 0;
-const clock = new ClockSync();
+let clock = new ClockSync();
+const gate = new FrameGate();
 
 let local: PoseSource | null = null;
 let localError: { title: string; detail: string } | null = null;
@@ -65,6 +67,7 @@ let detector: PoseActionDetector | null = null;
 let lastFrame: PoseFrame | null = null;
 let recFrames: PoseFrame[] | null = null;
 let lastSeenCaptureT = 0;
+let lastTracked = true;
 const latencies: { t: number; ms: number }[] = [];
 const log: string[] = [];
 
@@ -121,14 +124,22 @@ function startPhone() {
   link = hostDisplay(room, {
     onReady: () => {},
     onConnect: (id) => {
-      if (acceptConnection(activePhone, id) === 'reject') {
+      const decision = acceptConnection(activePhone, linkStatus(activePhone !== null, lastPhoneMsgAt, performance.now()));
+      if (decision === 'reject') {
         link?.reject(id);
         return;
       }
+      if (decision === 'replace' && activePhone) link?.drop(activePhone);
       activePhone = id;
       link?.setActive(id);
       lastPhoneMsgAt = performance.now();
       linkError = null;
+      // New phone page = new clock origin and maybe a new position: start fresh.
+      clock = new ClockSync();
+      gate.reset();
+      phoneStatus = null;
+      recalibrate();
+      for (let i = 0; i < 3; i++) setTimeout(sendPing, i * 150);
     },
     onDisconnect: (id) => {
       if (id !== activePhone) return;
@@ -142,7 +153,7 @@ function startPhone() {
       lastPhoneMsgAt = performance.now();
       switch (m.type) {
         case 'frame':
-          onFrame(decodeFrame(m, (t) => clock.toLocal(t)));
+          if (gate.accept(m.t, clock.offset !== null)) onFrame(decodeFrame(m, (t) => clock.toLocal(t)));
           break;
         case 'noPose':
           onNoPose();
@@ -156,13 +167,18 @@ function startPhone() {
       }
     },
     onError: (e) => {
-      linkError = describeLinkError(e);
+      // Only failures that stop pairing take over the screen; others recover on their own.
+      if (isFatalDisplayError(e)) linkError = describeLinkError(e);
+      else console.warn('pairing service:', e);
     },
+    onConnError: (e, from) => console.warn('phone connection', from, e),
   });
 
-  pingTimer = window.setInterval(() => {
-    link?.send({ type: 'ping', id: pingId++, t: performance.now() });
-  }, PING_INTERVAL_MS);
+  pingTimer = window.setInterval(sendPing, PING_INTERVAL_MS);
+}
+
+function sendPing() {
+  link?.send({ type: 'ping', id: pingId++, t: performance.now() });
 }
 
 function stopPhone() {
@@ -180,7 +196,12 @@ function stopPhone() {
 async function startLocal() {
   localError = null;
   try {
-    local = await startPoseSource({ video, onFrame, onNoPose });
+    const started = await startPoseSource({ video, onFrame, onNoPose });
+    if (source !== 'local') {
+      started.stop(); // switched away while the camera was starting
+      return;
+    }
+    local = started;
     video.hidden = false;
   } catch (err) {
     localError = describeCameraError(err);
@@ -236,6 +257,7 @@ function computeStatus(now: number): StatusView {
     return { text: 'Hold still…', sub: 'Calibrating' };
   }
   if (now - calibratedAt < CALIBRATED_BANNER_MS) return { text: 'Calibrated! Go!' };
+  if (!lastTracked) return { text: "Can't see you", sub: 'Step back into view' };
   return { text: '' };
 }
 
@@ -270,6 +292,7 @@ function frameLoop() {
   const stale = source === 'phone' && linkStatus(activePhone !== null, lastPhoneMsgAt, now) !== 'connected';
   if (detector && !stale) {
     const state = detector.poll(now);
+    lastTracked = state.tracked;
     if (detector.lastCaptureT !== lastSeenCaptureT) {
       lastSeenCaptureT = detector.lastCaptureT;
       latencies.push({ t: now, ms: now - lastSeenCaptureT });
