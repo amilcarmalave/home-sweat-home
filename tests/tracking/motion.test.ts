@@ -5,7 +5,7 @@ import { MotionTracker } from '../../src/tracking/motion';
 import type { ActionEvent } from '../../src/input/types';
 import type { Landmark, PoseFrame } from '../../src/tracking/pose';
 import { calibrateOn } from '../helpers/calibrate';
-import { jumpFrames } from '../helpers/moves';
+import { hopFrames, jogFrames, jumpFrames } from '../helpers/moves';
 import { armsUp, crouching, kneeLift, repeat, scaleAbout, seq, shift, standing } from '../helpers/poseBuilder';
 
 const cal = calibrateOn();
@@ -70,6 +70,14 @@ describe('MotionTracker jumps', () => {
     const settle = seq(repeat(landed, 20), 30, a.endT + 33);
     const b = jumpFrames(landed, 30, settle.at(-1)!.captureT + 33, 0, 300);
     expect(feed(new MotionTracker(cal, DEFAULT_CONFIG), [...a.frames, ...settle, ...b.frames])).toHaveLength(2);
+  });
+
+  test.each([30, 15])('a small hop fires one jump at %s fps', (fps) => {
+    expect(feed(new MotionTracker(cal, DEFAULT_CONFIG), hopFrames(standing(), fps))).toHaveLength(1);
+  });
+
+  test('jogging in place with body bounce is not a jump', () => {
+    expect(feed(new MotionTracker(cal, DEFAULT_CONFIG), jogFrames(standing(), 30))).toHaveLength(0);
   });
 
   test('frame gap does not create a jump', () => {

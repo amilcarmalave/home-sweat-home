@@ -7,10 +7,14 @@ interface Sample {
   t: number;
   hipY: number;
   ankleY: number;
+  ankleLY: number;
+  ankleRY: number;
 }
 
 const VELOCITY_WINDOW_MS = 100;
-const HISTORY_MS = 300;
+const HISTORY_MS = 600;
+/** Each foot's floor level = its lowest point (largest y) over this window. */
+const FLOOR_WINDOW_MS = 500;
 /** Re-arm after this long without vertical motion even if the feet landed elsewhere. */
 const SETTLED_REARM_MS = 300;
 
@@ -38,7 +42,13 @@ export class MotionTracker {
     const last = this.history.at(-1);
     if (last && f.t - last.t > this.cfg.maxFrameGapMs) this.reset();
 
-    const sample: Sample = { t: f.t, hipY: hipCenter(f).y, ankleY: ankleCenter(f).y };
+    const sample: Sample = {
+      t: f.t,
+      hipY: hipCenter(f).y,
+      ankleY: ankleCenter(f).y,
+      ankleLY: f.landmarks[LM.L_ANKLE].y,
+      ankleRY: f.landmarks[LM.R_ANKLE].y,
+    };
     const ref = this.referenceSample(f.t);
     this.history.push(sample);
     this.history = this.history.filter((s) => f.t - s.t <= HISTORY_MS);
@@ -58,9 +68,21 @@ export class MotionTracker {
     // Upward velocity is positive (y grows downward), in torso lengths per second.
     const hipUp = (ref.hipY - s.hipY) / dt / this.cal.torsoLen;
     const ankleUp = (ref.ankleY - s.ankleY) / dt / this.cal.torsoLen;
+    // Both feet must leave together: jogging lifts one foot at a time.
+    const slowerFootUp =
+      Math.min(ref.ankleLY - s.ankleLY, ref.ankleRY - s.ankleRY) / dt / this.cal.torsoLen;
+    // ...and both must actually be off their recent floor level (a jogger's planted foot never is).
+    const recent = this.history.filter((h) => s.t - h.t <= FLOOR_WINDOW_MS);
+    const floorL = Math.max(...recent.map((h) => h.ankleLY));
+    const floorR = Math.max(...recent.map((h) => h.ankleRY));
+    const lowerFootLift = Math.min(floorL - s.ankleLY, floorR - s.ankleRY) / this.cal.torsoLen;
 
     if (this.armed) {
-      if (hipUp >= this.cfg.jumpHipVelTorsoPerSec && ankleUp >= this.cfg.jumpAnkleVelTorsoPerSec) {
+      if (
+        hipUp >= this.cfg.jumpHipVelTorsoPerSec &&
+        slowerFootUp >= this.cfg.jumpAnkleVelTorsoPerSec &&
+        lowerFootLift >= this.cfg.jumpLiftTorso
+      ) {
         this.armed = false;
         this.preJumpAnkleY = ref.ankleY;
         return [{ type: 'jump', big: armsUp, t: s.t }];

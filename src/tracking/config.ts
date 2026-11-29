@@ -24,8 +24,11 @@ export interface DetectorConfig {
   /** ...unless it persists this many consecutive frames. */
   teleportConfirmFrames: number;
   jumpHipVelTorsoPerSec: number;
+  /** Upward speed both feet must reach (the slower foot counts). */
   jumpAnkleVelTorsoPerSec: number;
   jumpRearmTorso: number;
+  /** Both feet must be at least this × torsoLen above their recent floor level. */
+  jumpLiftTorso: number;
   /** A knee lift = knee rises this × torsoLen above its standing height. */
   kneeLiftTorso: number;
   /** Steps per second that count as runPace 1. */
@@ -46,9 +49,11 @@ export const DEFAULT_CONFIG: DetectorConfig = Object.freeze({
   lowLossHoldMs: 1500,
   teleportFrameWidth: 0.5,
   teleportConfirmFrames: 3,
-  jumpHipVelTorsoPerSec: 1.5,
-  jumpAnkleVelTorsoPerSec: 1.0,
+  // Lowered from 1.5 / 1.0 after the first real test: small hops were missed.
+  jumpHipVelTorsoPerSec: 0.9,
+  jumpAnkleVelTorsoPerSec: 0.7,
   jumpRearmTorso: 0.05,
+  jumpLiftTorso: 0.08,
   kneeLiftTorso: 0.2,
   fullPaceStepsPerSec: 3.0,
   paceWindowMs: 2000,
