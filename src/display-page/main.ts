@@ -11,9 +11,10 @@ import type { Calibration } from '../tracking/calibration';
 import type { DetectorConfig } from '../tracking/config';
 import { PoseActionDetector } from '../tracking/detector';
 import { FRAMING_TEXT } from '../tracking/framing';
+import { GUIDED_SCRIPT, GuideRunner } from '../tracking/guide';
 import type { PoseFrame } from '../tracking/pose';
 import { describeCameraError, startPoseSource, type PoseSource } from '../tracking/poseSource';
-import { LANE_SNAP, MOVE_LABELS, serializeRecording, type MoveLabel, type Recording } from '../tracking/recording';
+import { LANE_SNAP, MOVE_LABELS, replaySegments, serializeRecording, type MoveLabel, type Recording } from '../tracking/recording';
 import { drawSkeleton } from './overlay';
 import { beep } from './sound';
 
@@ -41,6 +42,8 @@ const LATENCY_GOOD_MS = 120;
 const LATENCY_OK_MS = 180;
 const PING_INTERVAL_MS = 1000;
 const CALIBRATED_BANNER_MS = 2000;
+const GUIDE_COUNTDOWN_MS = 3000;
+const GUIDE_RESULT_MS = 8000;
 
 type Source = 'phone' | 'local';
 
@@ -71,6 +74,13 @@ let lastTracked = true;
 const latencies: { t: number; ms: number }[] = [];
 const log: string[] = [];
 
+// guided session
+let guide: GuideRunner | null = null;
+let guideFrames: PoseFrame[] = [];
+let guideStartAt = 0; // when the first step starts (after the countdown)
+let lastCountdown = -1;
+let guideResult: { text: string; sub: string; until: number } | null = null;
+
 for (const label of MOVE_LABELS) recLabel.add(new Option(label, label));
 
 // ---------- frames (from phone or local camera) ----------
@@ -83,6 +93,7 @@ function onFrame(f: PoseFrame) {
   }
   detector?.update(f);
   recFrames?.push(f);
+  if (guide) guideFrames.push(f);
 }
 
 function onNoPose() {
@@ -252,6 +263,9 @@ function computeStatus(now: number): StatusView {
     if (!local) return { text: 'Starting camera…' };
   }
 
+  if (guideResult && now < guideResult.until) return { text: guideResult.text, sub: guideResult.sub };
+  if (guide) return guideView(now);
+
   if (!calibration) {
     if (calState.status === 'framing') return { text: FRAMING_TEXT[calState.hint ?? 'no-body'] };
     return { text: 'Hold still…', sub: 'Calibrating' };
@@ -259,6 +273,83 @@ function computeStatus(now: number): StatusView {
   if (now - calibratedAt < CALIBRATED_BANNER_MS) return { text: 'Calibrated! Go!' };
   if (!lastTracked) return { text: "Can't see you", sub: 'Step back into view' };
   return { text: '' };
+}
+
+// ---------- guided session ----------
+
+function toggleGuide() {
+  if (guide) {
+    guide = null;
+    guideFrames = [];
+    guideResult = { text: 'Guided session cancelled', sub: '', until: performance.now() + 2500 };
+    return;
+  }
+  if (!calibration || !detector) {
+    guideResult = { text: 'Stand still in view first', sub: 'The guided session starts after calibration', until: performance.now() + 3000 };
+    return;
+  }
+  guide = new GuideRunner(GUIDED_SCRIPT);
+  guideFrames = [];
+  guideStartAt = performance.now() + GUIDE_COUNTDOWN_MS;
+  lastCountdown = -1;
+  guideResult = null;
+  desk.hidden = true;
+}
+
+let guideProgress = 0;
+function guideView(now: number): StatusView {
+  if (!guide) return { text: '' };
+  if (now < guideStartAt) {
+    const n = Math.ceil((guideStartAt - now) / 1000);
+    if (n !== lastCountdown) {
+      lastCountdown = n;
+      beep(520, 120);
+    }
+    guideProgress = 0;
+    return { text: `Get ready… ${n}`, sub: 'Stand in the middle. Follow the big words.' };
+  }
+  if (lastCountdown !== 0) {
+    lastCountdown = 0;
+    guide.start(guideStartAt);
+  }
+  const tick = guide.tick(now);
+  if (tick.done) {
+    finishGuide(now);
+    return { text: 'Done!' };
+  }
+  if (tick.started) beep(tick.step.expect && Object.keys(tick.step.expect).some((k) => k !== 'runState' && tick.step.expect![k as 'jump'] !== 0) ? 990 : 700, 140);
+  guideProgress = 1 - tick.remainingMs / tick.step.durationMs;
+  return {
+    text: tick.step.prompt,
+    sub: `Step ${tick.index + 1} of ${GUIDED_SCRIPT.length} · ${Math.ceil(tick.remainingMs / 1000)} s`,
+  };
+}
+
+function finishGuide(now: number) {
+  if (!guide || !calibration) return;
+  const frames = guideFrames;
+  const segments = guide.segments.slice();
+  guide = null;
+  guideFrames = [];
+  const durationS = frames.length > 1 ? (frames.at(-1)!.t - frames[0].t) / 1000 : 1;
+  const rec: Recording = {
+    version: 1,
+    label: 'guided',
+    note: source === 'phone' ? `phone: ${phoneStatus?.lens ?? '?'}` : 'local camera',
+    fps: Math.round(frames.length / Math.max(durationS, 1e-3)),
+    calibration,
+    frames,
+    segments,
+  };
+  const results = replaySegments(rec, { diveMode: diveMode.value as DetectorConfig['diveMode'] });
+  const passed = results.filter((r) => r.pass).length;
+  download(`hsh-guided-${stamp()}.json`, serializeRecording(rec));
+  beep(1180, 250);
+  guideResult = {
+    text: `Done! ${passed} of ${results.length} steps read correctly`,
+    sub: 'The recording was downloaded — send it over for tuning.',
+    until: now + GUIDE_RESULT_MS,
+  };
 }
 
 let lastStatusKey = '';
@@ -278,8 +369,10 @@ function renderStatus(now: number) {
     }
   }
   const calibrating = !calibration && calState.status === 'hold-still' && !s.error && !s.showPair;
-  progressEl.hidden = !calibrating;
+  const guiding = !!guide && now >= guideStartAt;
+  progressEl.hidden = !calibrating && !guiding;
   if (calibrating) progressBar.style.width = `${Math.round(calState.progress * 100)}%`;
+  else if (guiding) progressBar.style.width = `${Math.round(guideProgress * 100)}%`;
 }
 
 // ---------- render loop ----------
@@ -434,6 +527,7 @@ function toggleDesk() {
 
 $('desk-toggle').addEventListener('click', toggleDesk);
 $('recalibrate').addEventListener('click', recalibrate);
+$('guide-btn').addEventListener('click', toggleGuide);
 sourceSel.addEventListener('change', () => void setSource(sourceSel.value as Source));
 diveMode.addEventListener('change', makeDetector);
 recBtn.addEventListener('click', toggleRecording);
@@ -441,6 +535,7 @@ window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
   if (e.code === 'KeyD') toggleDesk();
   else if (e.code === 'KeyC') recalibrate();
+  else if (e.code === 'KeyG' || (e.code === 'Escape' && guide)) toggleGuide();
 });
 
 void setSource('phone');

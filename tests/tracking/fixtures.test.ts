@@ -6,7 +6,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { parseRecording, replay } from '../../src/tracking/recording';
+import { parseRecording, replay, replaySegments } from '../../src/tracking/recording';
 
 const dir = join(process.cwd(), 'tests', 'fixtures', 'recordings');
 const files = readdirSync(dir).filter((f) => f.endsWith('.json'));
@@ -23,5 +23,7 @@ describe('recorded moves', () => {
     for (const [key, value] of Object.entries(rec.expected ?? {})) {
       expect(summary[key as keyof typeof summary], key).toBe(value);
     }
+    const failed = replaySegments(rec).filter((r) => !r.pass);
+    expect(failed.map((r) => `${r.id}: expected ${JSON.stringify(r.expect)}, got ${JSON.stringify(r.actual)}`)).toEqual([]);
   });
 });
