@@ -385,3 +385,22 @@ Then the game (§6 steps 2–6) as before.
   ping/pong round trips (smoothed) and converts incoming frame timestamps to
   laptop time before feeding the detector, so `poll(now)` grace/hold timing stays
   correct.
+
+### 10.11 Next phase (owner request): phone motion controller, held in hand
+
+A second controller option using the phone's accelerometer + gyroscope while the
+player **holds the phone in their hand** (no stand needed). It implements the same
+controller contract (§5.2) and reuses this revision's pairing/streaming link.
+Planned after the phone-camera gate; gets its own short design before building.
+
+Proposed (to be refined in that design):
+- Calibration: stand still holding the phone naturally (learn gravity
+  direction / hand orientation), then a guided step left and step right.
+- **Lanes are step events, not positions:** a side step = one lane; two quick
+  steps or one big hop = two lanes (distinguished by estimated sideways hand
+  travel during the step, tuned with recordings). The 3-lane edges re-sync
+  missed steps (two steps left always reaches the left lane). Optional
+  "hop-and-return" style keeps the player physically centered.
+- Jump = free-fall signature; run pace = bounce rhythm; arms up = phone raised
+  overhead; crouch = fast drop then held low. Prone dive likely becomes squat
+  thrust in this mode.
