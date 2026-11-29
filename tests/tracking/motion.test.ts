@@ -6,7 +6,7 @@ import type { ActionEvent } from '../../src/input/types';
 import type { Landmark, PoseFrame } from '../../src/tracking/pose';
 import { calibrateOn } from '../helpers/calibrate';
 import { jumpFrames } from '../helpers/moves';
-import { armsUp, crouching, kneeLift, repeat, seq, shift, standing } from '../helpers/poseBuilder';
+import { armsUp, crouching, kneeLift, repeat, scaleAbout, seq, shift, standing } from '../helpers/poseBuilder';
 
 const cal = calibrateOn();
 
@@ -19,13 +19,13 @@ function lerpPose(a: Landmark[], b: Landmark[], k: number): Landmark[] {
 }
 
 /** Knee lifts every `periodMs`, each held 150 ms, alternating sides unless `sameSide`. */
-function runFrames(durationMs: number, periodMs: number, sameSide = false, fps = 30) {
+function runFrames(durationMs: number, periodMs: number, sameSide = false, fps = 30, scale = 1) {
   const frames: PoseFrame[] = [];
   for (let ms = 0; ms < durationMs; ms += 1000 / fps) {
     const n = Math.floor(ms / periodMs);
     const lifted = ms - n * periodMs < 150;
     const side = sameSide || n % 2 === 0 ? 'L' : 'R';
-    frames.push({ captureT: ms, t: ms + 30, landmarks: lifted ? kneeLift(standing(), side) : standing() });
+    frames.push({ captureT: ms, t: ms + 30, landmarks: scaleAbout(lifted ? kneeLift(standing(), side) : standing(), scale) });
   }
   return frames;
 }
@@ -91,6 +91,13 @@ describe('MotionTracker run pace', () => {
     const pace = m.runPace(frames.at(-1)!.t);
     expect(pace).toBeGreaterThanOrEqual(0.8);
     expect(pace).toBeLessThanOrEqual(1);
+  });
+
+  test.each([0.7, 1.3])('run pace works at %s× distance scale after calibration', (scale) => {
+    const m = new MotionTracker(cal, DEFAULT_CONFIG);
+    const frames = runFrames(2000, 333, false, 30, scale);
+    feed(m, frames);
+    expect(m.runPace(frames.at(-1)!.t)).toBeGreaterThanOrEqual(0.8);
   });
 
   test('same knee repeatedly does not count', () => {

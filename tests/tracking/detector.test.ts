@@ -70,6 +70,12 @@ describe('PoseActionDetector posture', () => {
     expect(states.at(-1)!.state.laneX).toBe(1);
   });
 
+  test('confirmed teleport does not fire a jump', () => {
+    const poses = [...repeat(standing(), 10), ...repeat(shift(standing(), 0.6, -0.05), 10)];
+    const states = run(new PoseActionDetector(cal), seq(poses, 30));
+    expect(states.flatMap((s) => s.state.events).filter((e) => e.type === 'jump')).toHaveLength(0);
+  });
+
   test('exposes captureT of the last frame', () => {
     const det = new PoseActionDetector(cal);
     det.update({ t: 130, captureT: 100, landmarks: standing() });

@@ -34,7 +34,8 @@ export function readPosture(f: PoseFrame, cal: Calibration, cfg: DetectorConfig)
 
   const wristsBelowKnees =
     Math.min(lm[LM.L_WRIST].y, lm[LM.R_WRIST].y) > Math.max(lm[LM.L_KNEE].y, lm[LM.R_KNEE].y);
-  const dive = cfg.diveMode === 'prone' ? horizontal : lowLegs && wristsBelowKnees;
+  // Prone also needs the hips down at foot level (low leg ratio), so bending at the waist is not a dive.
+  const dive = cfg.diveMode === 'prone' ? horizontal && lowLegs : lowLegs && wristsBelowKnees;
   const crouch = lowLegs && !dive;
 
   const armsLine = lm[LM.NOSE].y - cfg.armsUpAboveNoseTorso * cal.torsoLen;

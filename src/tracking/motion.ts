@@ -1,7 +1,7 @@
 import type { ActionEvent } from '../input/types';
 import type { Calibration } from './calibration';
 import type { DetectorConfig } from './config';
-import { LM, ankleCenter, hipCenter, type PoseFrame } from './pose';
+import { LM, ankleCenter, hipCenter, torsoLength, type PoseFrame } from './pose';
 
 interface Sample {
   t: number;
@@ -85,12 +85,14 @@ export class MotionTracker {
   }
 
   private trackKnees(f: PoseFrame): void {
-    // Measured relative to the hip, so a jump (whole body rising) is not a knee lift.
-    const liftGap = this.cal.kneeY - this.cal.hipY - this.cfg.kneeLiftTorso * this.cal.torsoLen;
+    // Knee-to-hip gap in live torso lengths: a jump (whole body rising) is not a lift,
+    // and moving closer to or farther from the camera does not change the threshold.
+    const liftGap = (this.cal.kneeY - this.cal.hipY) / this.cal.torsoLen - this.cfg.kneeLiftTorso;
     const hipY = hipCenter(f).y;
+    const torso = Math.max(torsoLength(f), 1e-6);
     const up = {
-      L: f.landmarks[LM.L_KNEE].y - hipY < liftGap,
-      R: f.landmarks[LM.R_KNEE].y - hipY < liftGap,
+      L: (f.landmarks[LM.L_KNEE].y - hipY) / torso < liftGap,
+      R: (f.landmarks[LM.R_KNEE].y - hipY) / torso < liftGap,
     };
     // Running = one knee up while the other is down. Both up together is a crouch or a tuck.
     for (const side of ['L', 'R'] as const) {

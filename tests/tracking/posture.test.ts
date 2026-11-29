@@ -43,6 +43,13 @@ describe('readPosture', () => {
     expect(p.crouch).toBe(false);
   });
 
+  test('bending over at the waist is not a dive', () => {
+    // Torso horizontal (touching toes), legs straight and standing.
+    const bent = shift(standing(), -0.24, 0.24, [0, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
+    const p = read(bent);
+    expect(p.dive).toBe(false);
+  });
+
   test('prone with ankles hidden still visible', () => {
     const p = read(hidden(prone(), ANKLES_AND_FEET));
     expect(p.visible).toBe(true);

@@ -44,6 +44,8 @@ export class PoseActionDetector implements Controller {
     if (this.reading && Math.abs(r.hipX - this.reading.hipX) > this.cfg.teleportFrameWidth) {
       this.teleportCount++;
       if (this.teleportCount < this.cfg.teleportConfirmFrames) return;
+      // Accepted a new position: old motion history would read as a huge velocity.
+      this.motion.reset();
     }
     this.teleportCount = 0;
     this.reading = r;
