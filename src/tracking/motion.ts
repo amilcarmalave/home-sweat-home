@@ -85,15 +85,22 @@ export class MotionTracker {
   }
 
   private trackKnees(f: PoseFrame): void {
-    const liftY = this.cal.kneeY - this.cfg.kneeLiftTorso * this.cal.torsoLen;
+    // Measured relative to the hip, so a jump (whole body rising) is not a knee lift.
+    const liftGap = this.cal.kneeY - this.cal.hipY - this.cfg.kneeLiftTorso * this.cal.torsoLen;
+    const hipY = hipCenter(f).y;
+    const up = {
+      L: f.landmarks[LM.L_KNEE].y - hipY < liftGap,
+      R: f.landmarks[LM.R_KNEE].y - hipY < liftGap,
+    };
+    // Running = one knee up while the other is down. Both up together is a crouch or a tuck.
     for (const side of ['L', 'R'] as const) {
-      const up = f.landmarks[side === 'L' ? LM.L_KNEE : LM.R_KNEE].y < liftY;
-      if (up && !this.kneeUp[side]) {
+      const other = side === 'L' ? 'R' : 'L';
+      if (up[side] && !this.kneeUp[side] && !up[other]) {
         if (this.lastLiftSide && this.lastLiftSide !== side) this.steps.push(f.t);
         this.lastLiftSide = side;
       }
-      this.kneeUp[side] = up;
     }
+    this.kneeUp = up;
   }
 
   runPace(now: number): number {

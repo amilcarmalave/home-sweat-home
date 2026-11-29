@@ -5,22 +5,10 @@ import { MotionTracker } from '../../src/tracking/motion';
 import type { ActionEvent } from '../../src/input/types';
 import type { Landmark, PoseFrame } from '../../src/tracking/pose';
 import { calibrateOn } from '../helpers/calibrate';
+import { jumpFrames } from '../helpers/moves';
 import { armsUp, crouching, kneeLift, repeat, seq, shift, standing } from '../helpers/poseBuilder';
 
 const cal = calibrateOn();
-
-/** Whole body rises 0.08 over 150 ms, hangs 100 ms, lands over 150 ms; standing before/after. */
-function jumpFrames(base: Landmark[], fps: number, t0 = 0, leadMs = 300, tailMs = 300) {
-  const total = leadMs + 400 + tailMs;
-  const frames: PoseFrame[] = [];
-  for (let ms = 0; ms <= total; ms += 1000 / fps) {
-    const j = ms - leadMs;
-    const h = j < 0 ? 0 : j < 150 ? (0.08 * j) / 150 : j < 250 ? 0.08 : j < 400 ? 0.08 * (1 - (j - 250) / 150) : 0;
-    const captureT = t0 + ms;
-    frames.push({ captureT, t: captureT + 30, landmarks: shift(base, 0, -h) });
-  }
-  return { frames, apexT: t0 + leadMs + 150 + 30, endT: t0 + total + 30 };
-}
 
 function feed(m: MotionTracker, frames: PoseFrame[], arms = false): ActionEvent[] {
   return frames.flatMap((f) => m.update(f, arms));
@@ -117,6 +105,21 @@ describe('MotionTracker run pace', () => {
     const frames = runFrames(2000, 333);
     feed(m, frames);
     expect(m.runPace(frames.at(-1)!.t + 2100)).toBe(0);
+  });
+
+  test('a jump does not count as a run step', () => {
+    const m = new MotionTracker(cal, DEFAULT_CONFIG);
+    const { frames } = jumpFrames(standing(), 30);
+    feed(m, frames);
+    expect(m.runPace(frames.at(-1)!.t)).toBe(0);
+  });
+
+  test('crouching up and down does not count as run steps', () => {
+    const m = new MotionTracker(cal, DEFAULT_CONFIG);
+    const poses = Array.from({ length: 6 }, () => [...repeat(standing(), 5), ...repeat(crouching(), 5)]).flat();
+    const frames = seq(poses, 30);
+    feed(m, frames);
+    expect(m.runPace(frames.at(-1)!.t)).toBe(0);
   });
 
   test('knee lifts are not jumps', () => {
