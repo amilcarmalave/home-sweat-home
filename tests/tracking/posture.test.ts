@@ -4,7 +4,7 @@ import { DEFAULT_CONFIG } from '../../src/tracking/config';
 import { readPosture } from '../../src/tracking/posture';
 import type { Landmark } from '../../src/tracking/pose';
 import {
-  ANKLES_AND_FEET, armsUp, crouching, hidden, prone, scaleAbout, shift, squatThrust, standing,
+  ANKLES_AND_FEET, armsUp, crouching, hidden, prone, proneForward, scaleAbout, shift, squatThrust, standing,
 } from '../helpers/poseBuilder';
 
 const cal = calibrateOn();
@@ -48,6 +48,20 @@ describe('readPosture', () => {
     const bent = shift(standing(), -0.24, 0.24, [0, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
     const p = read(bent);
     expect(p.dive).toBe(false);
+  });
+
+  test('forward prone (head toward camera) is dive in prone mode', () => {
+    const p = read(proneForward());
+    expect(p.dive).toBe(true);
+    expect(p.crouch).toBe(false);
+  });
+
+  test('crouch is not forward prone', () => {
+    expect(read(crouching()).dive).toBe(false);
+  });
+
+  test('squat thrust is not a prone dive', () => {
+    expect(read(squatThrust()).dive).toBe(false);
   });
 
   test('prone with ankles hidden still visible', () => {

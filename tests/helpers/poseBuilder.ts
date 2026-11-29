@@ -133,3 +133,16 @@ export function seq(poses: Landmark[][], fps: number, t0 = 0): PoseFrame[] {
 export function repeat(pose: Landmark[], n: number): Landmark[][] {
   return Array.from({ length: n }, () => pose);
 }
+
+/** Lying stomach-down head-first toward a low camera: foreshortened, shoulders near the floor. */
+export function proneForward(): Landmark[] {
+  return build({
+    nose: [0.5, 0.78],
+    ls: [0.43, 0.8], rs: [0.57, 0.8],
+    le: [0.4, 0.83], re: [0.6, 0.83],
+    lw: [0.38, 0.84], rw: [0.62, 0.84],
+    lh: [0.45, 0.76], rh: [0.55, 0.76],
+    lk: [0.46, 0.74], rk: [0.54, 0.74],
+    la: [0.47, 0.73], ra: [0.53, 0.73],
+  });
+}
