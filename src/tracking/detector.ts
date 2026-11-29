@@ -1,0 +1,88 @@
+import type { ActionEvent, Controller, ControllerState } from '../input/types';
+import type { Calibration } from './calibration';
+import { DEFAULT_CONFIG, type DetectorConfig } from './config';
+import type { PoseFrame } from './pose';
+import { readPosture, type PostureReading } from './posture';
+
+/**
+ * Turns a stream of pose frames into the controller contract: smoothing,
+ * lost-tracking grace, out-of-frame dive hold, and teleport rejection.
+ */
+export class PoseActionDetector implements Controller {
+  readonly id: string;
+  private readonly cal: Calibration;
+  private readonly cfg: DetectorConfig;
+
+  private reading: PostureReading | null = null;
+  private lastVisibleT = -Infinity;
+  private lastWasLow = false;
+  private latestVisible = false;
+  private teleportCount = 0;
+  private reportedDive = false;
+  private events: ActionEvent[] = [];
+  private _lastCaptureT = 0;
+
+  constructor(cal: Calibration, cfg: Partial<DetectorConfig> = {}, id = 'camera') {
+    this.cal = cal;
+    this.cfg = { ...DEFAULT_CONFIG, ...cfg };
+    this.id = id;
+  }
+
+  get lastCaptureT(): number {
+    return this._lastCaptureT;
+  }
+
+  update(f: PoseFrame): void {
+    this._lastCaptureT = f.captureT;
+    const r = readPosture(f, this.cal, this.cfg);
+    this.latestVisible = r.visible;
+    if (!r.visible) return;
+
+    if (this.reading && Math.abs(r.hipX - this.reading.hipX) > this.cfg.teleportFrameWidth) {
+      this.teleportCount++;
+      if (this.teleportCount < this.cfg.teleportConfirmFrames) return;
+    }
+    this.teleportCount = 0;
+    this.reading = r;
+    this.lastVisibleT = f.t;
+    this.lastWasLow = r.crouch || r.dive;
+  }
+
+  poll(now: number): ControllerState {
+    const sinceVisible = now - this.lastVisibleT;
+    const r = this.reading;
+    let state: Omit<ControllerState, 'events'>;
+
+    if (r && this.latestVisible) {
+      state = this.fromReading(r);
+    } else if (r && this.lastWasLow && sinceVisible <= this.cfg.lowLossHoldMs) {
+      // Dropped below the frame from a crouch/dive: treat as a dive.
+      state = { ...this.fromReading(r), crouch: false, dive: true };
+    } else if (r && sinceVisible <= this.cfg.lostGraceMs) {
+      state = this.fromReading(r);
+    } else {
+      state = {
+        laneX: r?.laneX ?? 0, crouch: false, dive: false, armsUp: false,
+        runPace: 0, tracked: false, confidence: 0,
+      };
+    }
+
+    if (state.dive && !this.reportedDive) this.events.push({ type: 'dive', t: now });
+    this.reportedDive = state.dive;
+
+    const events = this.events;
+    this.events = [];
+    return { ...state, events };
+  }
+
+  private fromReading(r: PostureReading): Omit<ControllerState, 'events'> {
+    return {
+      laneX: r.laneX, crouch: r.crouch, dive: r.dive, armsUp: r.armsUp,
+      runPace: 0, tracked: true, confidence: r.confidence,
+    };
+  }
+
+  dispose(): void {
+    this.events = [];
+  }
+}
