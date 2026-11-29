@@ -1,0 +1,26 @@
+{
+  "name": "home-sweat-home",
+  "version": "1.0.0",
+  "description": "Body-controlled cardio runner game for the browser",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "license": "UNLICENSED",
+  "type": "module",
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@types/three": "0.187.0",
+    "jsdom": "31.0.1",
+    "typescript": "7.0.2",
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "1.2.3",
+    "three": "0.187.0"
+  },
+  "private": true
+}
