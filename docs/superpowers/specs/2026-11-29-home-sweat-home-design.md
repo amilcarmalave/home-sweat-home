@@ -245,3 +245,143 @@ tier, friend codes) → online ghost multiplayer → weekly/seasonal events.
 Exact detection thresholds (tuned on the test page), code structure, art and
 audio choices, chunk file format details, test approach (detection logic should
 be unit-testable against recorded landmark sequences), performance tuning.
+
+---
+
+## 10. Revision 1 — Phone as the camera (2026-11-29)
+
+*Supersedes the "laptop built-in webcam" parts of §3, §5.1, §5.3 and §6 step 1.
+Everything else stands.*
+
+### 10.1 Why
+
+First real test on the owner's laptop: tracking worked, but the built-in camera's
+field of view could not fit the whole body at 2–3 m from a desk, so calibration
+failed or tracking dropped whenever the feet left the frame. The test page was
+also unusable from across the room (it needed scrolling and a click before
+running back into position). The owner has an Android phone with a wide-angle
+camera and chose to make **the phone the motion sensor** ("phone as Kinect").
+
+### 10.2 Approaches considered
+
+| | Approach | Trade-off |
+|---|---|---|
+| A | Phone as a Windows webcam via an app (Phone Link / DroidCam) | No code, but adds ~100 ms+ delay, may not use the ultra-wide lens, extra app to run. Fine as a quick experiment, not the product. |
+| **B (chosen)** | **Phone runs pose tracking in its browser and sends only landmarks to the laptop over Wi-Fi (peer-to-peer)** | Wide lens, lowest delay (no video over the network; ~10–30 ms on local Wi-Fi), laptop free to render the game, matches the later "phones join" multiplayer idea. Needs a pairing step and HTTPS. |
+| C | Phone streams video, laptop runs tracking | Video encode + network adds the most delay. Rejected. |
+
+### 10.3 How it works
+
+```
+ Phone (camera page)                          Laptop (display page)
+ camera ─► MediaPipe Pose ─► PoseFrame ──WebRTC data channel──► PoseActionDetector ─► game / readouts
+                                (landmarks only, ~1 KB/frame)
+```
+
+- **Two pages:**
+  - `display` (laptop/TV): big player view, pairing QR code, calibration,
+    move readouts, latency. Runs the existing calibration + detector code
+    unchanged — the detector just receives PoseFrames from the network instead
+    of the local camera.
+  - `camera` (phone): opens the back camera, runs MediaPipe (same
+    `poseSource` code), streams PoseFrames. Shows a minimal "connected /
+    you're in frame" screen and keeps the screen awake (Wake Lock API).
+- **Pairing:** the display page shows a QR code containing the camera-page URL
+  plus a one-time room id. The phone scans it with its normal camera app, the
+  page opens, and the two connect peer-to-peer. A free public signaling broker
+  (PeerJS cloud) is used **only to introduce the two devices**; pose data then
+  flows directly between them over the local network. No video ever leaves the
+  phone.
+- **Wide lens:** the camera page lists the phone's back cameras and lets the
+  owner pick one (Android Chrome exposes several on many phones); it remembers
+  the choice. If the browser offers a `zoom` setting below 1, it uses the
+  widest. Which lens is reachable on the owner's phone is checked at the gate.
+- **Clocks:** phone and laptop clocks differ, so latency is shown as
+  *phone processing (capture → landmarks, measured on the phone)* +
+  *network one-way (half of a measured ping round trip)*. Detector timing
+  (velocities, grace periods) uses phone timestamps, which are consistent
+  with each other.
+- **Laptop camera stays available** as a "this device" option on the display
+  page (useful for quick tests); the phone is the recommended setup.
+- **HTTPS:** phones only allow camera access on secure pages.
+  - Published: the GitHub Pages site (HTTPS) is kept. It is updated with a
+    manual deploy command that pushes the built site to a `gh-pages` branch —
+    no GitHub Actions (owner decision).
+  - Development: the dev server runs with a local self-signed certificate on
+    the home network so the phone can open it (one-time "proceed anyway"
+    warning on the phone).
+
+### 10.4 Playable from across the room
+
+- Display page fits the window with no scrolling: the skeleton/stage fills the
+  screen, readouts overlay it in large type readable at 3 m.
+- **Auto-calibration:** once the whole body (head to feet) is visible and still
+  for ~2 s, calibration runs by itself, with a big on-screen countdown and a
+  sound cue when done. A "Recalibrate" control remains.
+- **Framing hints** in large text when not calibrated: "Feet cut off — move
+  back or lower the phone", "Step into the frame", "Hold still".
+- Recording controls stay on the display page (they're used at the desk).
+
+### 10.5 Phone setup guidance (shown on the camera page)
+
+Phone upright (portrait) on the floor or a low shelf, about 2 m in front of
+you, propped against something, ultra-wide lens selected. The laptop/TV can
+be anywhere you can see it.
+
+### 10.6 Revised first steps
+
+1. Display page rework (fit-to-screen, auto-calibration, framing hints) —
+   works with the laptop camera immediately.
+2. Phone camera page + pairing + landmark streaming + latency readout.
+3. HTTPS dev server + manual Pages deploy.
+4. Owner gate (as §6 step 1 / Task 9): latency, lens choice, every move,
+   dive mode, recordings.
+
+Then the game (§6 steps 2–6) as before.
+
+### 10.7 Deferred
+
+- Tracking with feet out of frame (knee/hip-only fallback): worth doing, but
+  the wide lens should fix framing first; revisit at the gate if feet still
+  get cut off.
+- Two players on one phone camera, and phone-in-pocket sensors: later phases
+  as in §5.6.
+
+### 10.8 Decided by the owner (this revision)
+
+- Use the Android phone's camera via approach B.
+- No GitHub Actions for now.
+
+### 10.9 Calls made by Claude (this revision)
+
+- PeerJS cloud broker for pairing (free, introduces devices only).
+- Detector runs on the laptop; the phone only produces landmarks.
+- Keep GitHub Pages with manual `gh-pages` branch deploys; self-signed HTTPS for dev.
+- Auto-calibration after ~2 s of a still, fully visible body.
+
+### 10.10 Builder-check resolutions (Claude's calls, owner can override)
+
+- **Phone orientation follows the lens.** Ultra-wide reachable → phone in
+  **landscape** about 2 m away (an ultra-wide fits full height *and* lane width
+  plus lying down at that distance). Only the main lens → **portrait**, stand
+  2.5–3 m back. The camera page works in either orientation and the setup text
+  adapts to the lens picked.
+- **Prone dive in both directions.** A player facing the screen naturally drops
+  *forward* (head toward the phone), which foreshortens the torso, so the
+  current "torso horizontal in the image" rule would miss it. Prone dive will
+  count when **either** the torso is horizontal with low legs (sideways) **or**
+  the shoulders drop below the calibrated standing knee height (forward). The
+  gate still decides prone vs squat thrust.
+- **No ultra-wide in Chrome?** Fallback is portrait on the main lens (above);
+  the webcam-app route (option A) is not built.
+- **Phone performance:** lite pose model, 640×480, capped at 30 fps on the phone
+  to keep phone processing well inside the latency budget; the camera page
+  shows its own fps and processing time.
+- **If the direct connection fails** (guest Wi-Fi isolation, VPN, laptop on a
+  different subnet): **no internet relay** — data stays on the local network.
+  The display page shows a clear error with network tips ("same Wi-Fi, not a
+  guest network, VPN off") and offers the laptop camera instead.
+- **Clock sync:** the display estimates the phone↔laptop clock offset from
+  ping/pong round trips (smoothed) and converts incoming frame timestamps to
+  laptop time before feeding the detector, so `poll(now)` grace/hold timing stays
+  correct.
