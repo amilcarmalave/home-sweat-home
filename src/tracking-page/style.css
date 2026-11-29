@@ -21,6 +21,8 @@
 }
 
 * { box-sizing: border-box; }
+/* Class display rules (e.g. .countdown { display: grid }) must not un-hide [hidden] elements. */
+[hidden] { display: none !important; }
 body {
   margin: 0;
   background: var(--bg);
