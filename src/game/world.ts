@@ -5,7 +5,7 @@ import { BillsBoss, FridgeBoss, JumboBoss, SalesmanBoss, TvBoss } from './boss';
 import type { PlacedCoin, PlacedObstacle, Track } from './content';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
-import { makePowerGear, makePowerPickup } from './props';
+import { makeAgencyVan, makeMothership, makePowerGear, makePowerPickup, makeRevealHead } from './props';
 import { box, makeBillsBoss, makeCar, makeDog, makeFridgeBoss, makeGolfCart, makeLateFee, makeObstacle, makePerson, makePetDoor, makeRoboVac, makeSpecial, makeTvOnStand, std, TvScreen } from './props';
 import { transitionBetween } from './session';
 import { TUNE, type RunnerSim } from './sim';
@@ -807,6 +807,10 @@ export class World {
   private portrait = false;
   private kick = 0;
   private gear: THREE.Object3D | null = null;
+  private van = makeAgencyVan();
+  private flyer = makeUfo();
+  private mother = makeMothership();
+  private revealed = false;
   private swingT = 0;
   private gearKind: string | null = null;
   private chevrons: THREE.Mesh[][] = [];
@@ -865,6 +869,9 @@ export class World {
     this.sun.shadow.blurSamples = 12;
     this.sun.shadow.normalBias = 0.03;
     this.scene.add(this.hemi, this.sun, this.sun.target, this.ufo, this.sparkles.group);
+    this.van.visible = this.mother.visible = false;
+    this.flyer.scale.setScalar(2.2);
+    this.scene.add(this.van, this.flyer, this.mother);
 
     // Chevrons that light up in a lane when something is coming down it.
     const chevShape = new THREE.Shape();
@@ -1018,6 +1025,7 @@ export class World {
 
   /** Reset per-run visuals (retry / restart). */
   resetStage() {
+    this.revealed = false;
     this.envKey = '';
     this.beamT = -1;
   }
@@ -1034,6 +1042,46 @@ export class World {
     this.camDip = Math.max(this.camDip, 0.08 + hard * 0.25);
     this.kick = Math.max(this.kick, hard * 0.45);
     this.sparkles.burst(new THREE.Vector3(sim.x, sim.y + 0.05, -sim.d), Math.round(4 + hard * 8), sim.stage.setting === 'outdoor' ? '#d9d2c4' : '#e9dcc0', 2);
+  }
+
+  /** Story moments: the Agency van, a saucer flyover, the Mothership, the salesman's mask. */
+  private renderStory(sim: RunnerSim) {
+    const ch = sim.stage.chapter;
+    const d = sim.d;
+    const early = sim.d - sim.stage.runway;
+    // The van pulls alongside on the left for the opening lines, then peels off ahead.
+    this.van.visible = !!ch?.van && early < 140 && sim.phase === 'running';
+    if (this.van.visible) {
+      const ahead = early < 90 ? 1.5 : 1.5 + (early - 90) * 0.9;
+      this.van.position.set(-5.0, 0, -(d + ahead));
+    }
+    // A saucer crosses the sky at the start of the chapter.
+    this.flyer.visible = !!ch?.flyover && early < 160 && sim.phase === 'running';
+    if (this.flyer.visible) {
+      const k = early / 160;
+      this.flyer.position.set(-70 + k * 140, 26 - Math.sin(k * Math.PI) * 6, -(d + 70));
+      this.flyer.rotation.y = this.time * 2;
+    }
+    // The Mothership hangs over the end of the street; it leaves once you've beaten the Bills.
+    this.mother.visible = !!ch?.mothership && sim.phase !== 'beam';
+    if (this.mother.visible) {
+      const leaving = sim.boss?.won ? (sim.boss as { t?: number }).t ?? 0 : 0;
+      this.mother.position.set(0, 48 + leaving * 12, -(sim.track.bossEnd + 40) + Math.max(0, d - sim.track.bossStart) * 0.3);
+      this.mother.rotation.y = this.time * 0.15;
+    }
+    // The salesman's face comes off.
+    if (ch?.reveal && this.cart && sim.boss instanceof SalesmanBoss && sim.boss.won && !this.revealed) {
+      this.revealed = true;
+      const s = this.cart.userData.salesman as THREE.Object3D;
+      s.traverse((m) => {
+        if (m instanceof THREE.Mesh && m.geometry instanceof THREE.SphereGeometry) m.visible = false;
+      });
+      const head = makeRevealHead();
+      head.position.set(0, 1.95, 0);
+      head.scale.setScalar(1.3);
+      s.add(head);
+    }
+    if (!ch) this.revealed = false;
   }
 
   /** Swing the mallet. */
@@ -1417,6 +1465,7 @@ export class World {
     }
     this.renderBosses(sim);
     this.renderChaser(sim, paused ? 0 : dt);
+    this.renderStory(sim);
     this.renderChevrons(sim);
     const d = sim.d;
 

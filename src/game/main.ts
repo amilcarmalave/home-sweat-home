@@ -7,6 +7,8 @@ import type { Prompt } from './boss';
 import { Music } from './music';
 import { dealPlace, patternStage } from './dealer';
 import { SESSIONS, type SessionDef } from './session';
+import { RADIO_POOLS, SPEAKER, STORY } from './story';
+import type { RadioLine } from './content';
 import { RunnerSim, TUNE, type GameEvent, type WordTone } from './sim';
 import { sfx } from './sfx';
 import { World } from './world';
@@ -26,7 +28,7 @@ const hub = new ActionHub().add(new KeyboardActions(window)).add(new TouchAction
 
 // ---------- state ----------
 type Screen = 'start' | 'play' | 'paused' | 'over' | 'finished';
-type Mode = 'endless' | SessionDef['id'];
+type Mode = 'endless' | 'story' | SessionDef['id'];
 const makeSim = (m: Mode, start = 0) => {
   // Debug / practice: ?pattern=<section id> runs just that pattern, then the next place.
   const one = params.get('pattern');
@@ -34,6 +36,7 @@ const makeSim = (m: Mode, start = 0) => {
     const st = patternStage(one);
     if (st) return new RunnerSim({ director: (n) => (n === 0 ? st : dealPlace(n, runSeed)) });
   }
+  if (m === 'story') return new RunnerSim({ stages: STORY, startStage: start });
   return m === 'endless' ? new RunnerSim({ director: (n) => dealPlace(n, runSeed), startStage: start }) : new RunnerSim({ stages: SESSIONS[m].stages, startStage: start });
 };
 let runSeed = (Math.random() * 1e6) | 0;
@@ -46,7 +49,7 @@ try {
 }
 const startStage = Number(params.get('stage')) || 0;
 const pm = params.get('session');
-let mode: Mode = pm === 'full' || pm === 'quick' ? pm : 'endless';
+let mode: Mode = pm === 'full' || pm === 'quick' || pm === 'story' ? pm : 'endless';
 let sim = makeSim(mode, startStage);
 const world = new World(canvas, look);
 const music = new Music();
@@ -140,6 +143,7 @@ function resume() {
 }
 
 $('startBtn').addEventListener('click', () => startRun('endless'));
+$('storyBtn').addEventListener('click', () => startRun('story'));
 $('keepBtn').addEventListener('click', () => {
   sim.keepGoing();
   hub.poll(performance.now());
@@ -161,7 +165,7 @@ window.addEventListener('keydown', (e) => {
     if (screen === 'play') pause();
     else if (screen === 'paused') resume();
   } else if (e.code === 'Enter') {
-    if (screen === 'start') startRun('endless');
+    if (screen === 'start') startRun('story');
     else if (screen === 'finished') startRun();
     else if (screen === 'paused') resume();
   } else if (e.code === 'Backquote') {
@@ -228,6 +232,43 @@ function callout(html: string, cls = '', dx = 0) {
   c.style.top = `${((1 - vec.y) / 2) * 100}%`;
   el.callouts.appendChild(c);
   window.setTimeout(() => c.remove(), 950);
+}
+
+// ---------- the Agency radio ----------
+const radioQueue: RadioLine[] = [];
+let radioUntil = 0;
+let radioLast = 0;
+function say(lines: RadioLine[] | undefined, urgent = false) {
+  if (!lines?.length || mode !== 'story') return;
+  if (urgent) radioQueue.length = 0;
+  radioQueue.push(...lines);
+}
+/** One line from a pool, at most every few seconds (so the agents don't natter). */
+function react(pool: keyof typeof RADIO_POOLS, gap = 6) {
+  if (mode !== 'story' || radioQueue.length || performance.now() - radioLast < gap * 1000) return;
+  const p = RADIO_POOLS[pool];
+  say([p[Math.floor(Math.random() * p.length)]]);
+}
+function renderRadio(now: number) {
+  const box = $('radio');
+  if (now < radioUntil || screen !== 'play') return;
+  const next = radioQueue.shift();
+  if (!next) {
+    box.hidden = true;
+    return;
+  }
+  const sp = SPEAKER[next.who];
+  $('radioFace').textContent = sp.initial;
+  ($('radioFace') as HTMLElement).style.background = sp.color;
+  $('radioWho').textContent = sp.name;
+  $('radioText').textContent = next.text;
+  box.hidden = false;
+  box.style.animation = 'none';
+  void box.offsetWidth;
+  box.style.animation = '';
+  radioUntil = now + Math.max(2200, 900 + next.text.length * 55);
+  radioLast = now;
+  sfx.radio();
 }
 
 /** Big pop-up word in the middle of the screen. */
@@ -373,6 +414,13 @@ function renderHud() {
     el.bossHp.innerHTML = Array.from({ length: b.maxHp }, (_, i) => `<i class="${i < b.hp ? 'on' : ''}"></i>`).join('');
   }
   renderBubbles();
+  const g = sim.goal;
+  $('goal').hidden = !g;
+  if (g) {
+    $('goalLabel').textContent = g.label;
+    $('goalCount').textContent = `${g.have}/${g.target}`;
+    $('goal').classList.toggle('met', g.met);
+  }
   const pw = $('power');
   pw.hidden = !sim.power;
   if (sim.power) {
@@ -430,6 +478,8 @@ function feedback(events: GameEvent[]) {
         world.stompBurst(sim);
         break;
       case 'stomp':
+        if (sim.popped === 1) react('firstPop', 0);
+        else if (sim.popped % 5 === 0) react('streak', 8);
         callout(`${e.label} <em>+${e.points}</em>`);
         sfx.stomp();
         world.stompBurst(sim);
@@ -447,10 +497,12 @@ function feedback(events: GameEvent[]) {
         sfx.bossHit();
         break;
       case 'rescue':
+        react('rescue', 8);
         sfx.special();
         callout(`Neighbour saved <em>+${e.points}</em>`);
         break;
       case 'abducted':
+        react('abducted', 4);
         callout('Taken… the Agency will be in touch', 'bad');
         break;
       case 'pose':
@@ -470,7 +522,15 @@ function feedback(events: GameEvent[]) {
       case 'section':
         banner(e.title);
         break;
+      case 'sectionStart':
+        say(sim.stage.chapter?.onSection?.[e.id.replace(/~.*$/, '')]);
+        break;
+      case 'goal':
+        callout(`${e.label}: done <em>+${e.points}</em>`);
+        react('goal', 0);
+        break;
       case 'bossStart': {
+        say(sim.stage.chapter?.bossIntro, true);
         sfx.boss();
         const lb = $('letterbox');
         lb.hidden = false;
@@ -488,6 +548,8 @@ function feedback(events: GameEvent[]) {
         world.onHit();
         break;
       case 'bossEnd':
+        if (e.won) say(sim.stage.chapter?.bossWin, true);
+        if (e.won && sim.stage.chapter?.reveal) window.setTimeout(() => bigWord('IT WAS ALIENS ALL ALONG', 'boss'), 1500);
         if (e.won) {
           sfx.special();
           for (let i = 0; i < 5; i++) world.sparkle(i % 3 - 1, sim.d + 4 + i, 1.5 + (i % 2), true);
@@ -503,6 +565,7 @@ function feedback(events: GameEvent[]) {
         buzz(120);
         break;
       case 'caught':
+        react('caught', 0);
         world.onHit();
         bigWord('CAUGHT!', 'bad');
         callout(`${e.chaser} · <em>−${e.penalty}</em> · combo lost`, 'bad');
@@ -516,6 +579,7 @@ function feedback(events: GameEvent[]) {
         callout('Shook it off!', 'small');
         break;
       case 'power':
+        react('power', 10);
         sfx.special();
         break;
       case 'jump':
@@ -537,6 +601,7 @@ function feedback(events: GameEvent[]) {
         sfx.boost();
         break;
       case 'beam':
+        say(sim.stage.chapter?.outro, true);
         afterTransition = true;
         world.onBeam();
         if (e.transition === 'shrink') {
@@ -548,6 +613,7 @@ function feedback(events: GameEvent[]) {
         } else bigWord('ROUND THE CORNER', 'good');
         break;
       case 'stage':
+        if (e.stage.chapter) window.setTimeout(() => say(e.stage.chapter?.intro, true), e.index > 0 ? 1200 : 2400);
         if (e.index > 0 && sim.phaseTime < 0.1 && afterTransition) {
           afterTransition = false;
           const via = sim.transition;
@@ -594,8 +660,8 @@ function finishRun(score: number) {
     const mins = Math.floor(sim.runTime / 60);
     $('finTime').textContent = `${mins}:${String(Math.floor(sim.runTime % 60)).padStart(2, '0')}`;
     $('finDist').textContent = sim.distance >= 1000 ? `${(sim.distance / 1000).toFixed(2)} km` : `${Math.round(sim.distance)} m`;
-    $('finKicker').textContent = mode === 'full' ? '20-minute challenge complete' : mode === 'endless' ? `Endless run · ${sim.stageIndex + 1} places` : 'Quick run complete';
-    $('finTitle').textContent = mode === 'full' ? 'Home, sweat, home.' : mode === 'endless' ? 'Run over' : 'You made it across the rug';
+    $('finKicker').textContent = mode === 'story' ? `Story complete · ${sim.goalsMet}/5 objectives · ${sim.popped} Grabbers popped · ${sim.rescued} neighbours saved` : mode === 'full' ? '20-minute challenge complete' : mode === 'endless' ? `Endless run · ${sim.stageIndex + 1} places` : 'Quick run complete';
+    $('finTitle').textContent = mode === 'story' ? 'Invasion cancelled.' : mode === 'full' ? 'Home, sweat, home.' : mode === 'endless' ? 'Run over' : 'You made it across the rug';
     $('finBosses').textContent = `${sim.bossesBeaten}`;
     show('finished');
   }, mode === 'endless' ? 0 : 1400);
@@ -632,6 +698,7 @@ function advance(dt: number, now: number) {
   }
   world.render(sim, simDt, !running);
   if (screen !== 'start') renderHud();
+  renderRadio(performance.now());
   renderLines(simDt);
   renderDev(dt);
 }

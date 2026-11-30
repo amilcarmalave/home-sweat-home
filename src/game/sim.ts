@@ -59,6 +59,8 @@ export type GameEvent =
   | { type: 'rescue'; points: number; count: number; lane: Lane; z: number }
   | { type: 'abducted'; lane: Lane; z: number }
   | { type: 'bonk'; hits: number }
+  | { type: 'goal'; label: string; points: number }
+  | { type: 'sectionStart'; id: string }
   | { type: 'reflect'; points: number; lane: Lane; z: number }
   | { type: 'pose'; points: number; label: string; id: number }
   | { type: 'close'; points: number; label: string }
@@ -152,6 +154,19 @@ export class RunnerSim {
   /** Aliens popped (stomped, bonked, toppled, bounced) and neighbours rescued, this run. */
   popped = 0;
   rescued = 0;
+  private poppedAtStage = 0;
+  private rescuedAtStage = 0;
+  private goalMet = false;
+  /** Chapters whose goal was met (story mode). */
+  goalsMet = 0;
+
+  /** Story: progress toward the current chapter's goal. */
+  get goal(): { have: number; target: number; label: string; met: boolean } | null {
+    const g = this.stage.chapter?.goal;
+    if (!g) return null;
+    const have = g.kind === 'pop' ? this.popped - this.poppedAtStage : this.rescued - this.rescuedAtStage;
+    return { have: Math.min(have, g.target), target: g.target, label: g.label, met: have >= g.target };
+  }
   /** A lane iced by the Fridge: a lane change from it slides you two lanes. */
   icedLane: Lane | null = null;
   /** How close the chaser is: 0 = gone, 1 = right behind you. */
@@ -283,6 +298,9 @@ export class RunnerSim {
     this.specialsTotal = this.track.specials.length;
     this.specials = 0;
     this.stageStartScore = this.score;
+    this.poppedAtStage = this.popped;
+    this.rescuedAtStage = this.rescued;
+    this.goalMet = false;
     this.phaseTime = 0;
     this.emit({ type: 'stage', index: i, stage: this.stages[i] });
   }
@@ -499,6 +517,7 @@ export class RunnerSim {
     while (this.sectionIdx < secs.length && this.d >= secs[this.sectionIdx].z) {
       const t = secs[this.sectionIdx].title;
       if (t) this.emit({ type: 'section', title: t });
+      this.emit({ type: 'sectionStart', id: secs[this.sectionIdx].id });
       this.sectionIdx++;
     }
     if (!this.boss && this.stage.boss && this.inBoss) {
@@ -578,6 +597,13 @@ export class RunnerSim {
     this.collide(prevD);
     this.collect();
     this.updatePower(dt);
+    const g = this.goal;
+    if (g?.met && !this.goalMet) {
+      this.goalMet = true;
+      this.goalsMet++;
+      this.emit({ type: 'goal', label: g.label, points: this.award(1000) });
+      this.word('OBJECTIVE COMPLETE', 'great');
+    }
     this.updateGrind(dt);
 
     // Timers and boost.

@@ -253,6 +253,35 @@ export interface Section {
 export type StageSetting = 'outdoor' | 'indoor';
 export type BossKind = 'salesman' | 'tv' | 'jumbotron' | 'fridge' | 'bills';
 
+/** Who's talking on the Agency radio. */
+export type Speaker = 'monday' | 'friday' | 'you' | 'alien';
+
+export interface RadioLine {
+  who: Speaker;
+  text: string;
+}
+
+/** A story chapter riding on a stage: its goal, its radio script and its moments. */
+export interface Chapter {
+  n: number;
+  title: string;
+  goal: { kind: 'pop' | 'rescue'; target: number; label: string };
+  intro: RadioLine[];
+  /** Lines when a given section starts (by section id). */
+  onSection?: Record<string, RadioLine[]>;
+  bossIntro: RadioLine[];
+  bossWin: RadioLine[];
+  outro: RadioLine[];
+  /** The Agency van pulls up beside you at the start. */
+  van?: boolean;
+  /** A saucer crosses the sky at the start. */
+  flyover?: boolean;
+  /** The Mothership hangs over the end of the street. */
+  mothership?: boolean;
+  /** The boss's mask comes off when you beat it. */
+  reveal?: boolean;
+}
+
 /** Which scenery to build. */
 export type EnvKind = 'residential' | 'downtown' | 'living' | 'kitchen';
 
@@ -266,6 +295,8 @@ export interface StageDef {
   dusk?: boolean;
   /** Banner kicker shown with the stage name. */
   kicker?: string;
+  /** Story mode: the chapter this stage plays. */
+  chapter?: Chapter;
   /** HUD size chip. */
   sizeLabel: string;
   /** m/s at no effort. */

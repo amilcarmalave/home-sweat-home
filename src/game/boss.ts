@@ -179,9 +179,13 @@ export class SalesmanBoss implements Boss {
         if (this.t > 1.6) this.go('lead');
         break;
       case 'defeated':
-        this.spin += dt * 3;
-        this.x += Math.sign(this.lane) * dt * 6;
-        this.gap -= dt * 6;
+        // Pull over ahead of you, half off the road, so you see who he really was; then spin out.
+        this.gap += (11 - this.gap) * Math.min(1, dt * 2.5);
+        this.x += (Math.sign(this.lane || 1) * 3.6 - this.x) * Math.min(1, dt * 2);
+        if (this.t > 3.5) {
+          this.spin += dt * 3;
+          this.gap -= dt * 8;
+        }
         break;
       case 'gone':
         this.prompt = null;

@@ -61,7 +61,7 @@ const WARM_UP: Section[] = [
   },
 ];
 
-const COOL_DOWN: Section[] = [
+export const COOL_DOWN: Section[] = [
   {
     id: 'cool-down',
     title: 'VICTORY LAP · easy breathing',

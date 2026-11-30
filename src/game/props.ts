@@ -1494,3 +1494,56 @@ export function makeScout(len: number): THREE.Group {
   g.userData.head = head;
   return g;
 }
+
+// ---------- story moments ----------
+
+/** The Agency's unmarked black van. Faces -z (drives your way). */
+export function makeAgencyVan(): THREE.Group {
+  const g = new THREE.Group();
+  const black = std('#0e1014', 0.2, { metalness: 0.5 });
+  g.add(rbox(2.0, 1.6, 5.6, 0.25, black, 0, 1.15, -2.8));
+  g.add(rbox(1.9, 0.9, 1.4, 0.3, black, 0, 0.8, -6.1));
+  const tint = std('#05070a', 0.05, { metalness: 0.8 });
+  g.add(box(2.02, 0.5, 2.0, tint, 0, 1.6, -4.6, false), box(1.7, 0.45, 0.05, tint, 0, 1.15, -6.82, false));
+  g.add(box(0.03, 0.8, 0.03, std('#888', 0.3, { metalness: 0.9 }), 0.6, 2.35, -1.2, false));
+  for (const z of [-1.0, -5.2]) for (const x of [-0.98, 0.98]) g.add(realWheel(0.36, 0.26, x, z));
+  // Agent Monday leaning out of the window, shades on.
+  const agent = makePerson({ top: '#111', legs: '#111', skin: '#c99474', hair: '#111' });
+  agent.scale.setScalar(0.7);
+  agent.position.set(1.15, 0.6, -4.2);
+  agent.rotation.y = Math.PI / 2;
+  const shades = box(0.3, 0.07, 0.05, std('#000', 0.1), 0, 0.98, 0.14, false);
+  (agent.userData.upper as THREE.Group).add(shades);
+  g.add(agent);
+  return g;
+}
+
+/** The Mothership (big, slow, rude). */
+export function makeMothership(): THREE.Group {
+  const g = new THREE.Group();
+  const hull = new THREE.Mesh(new THREE.SphereGeometry(30, 48, 16), std('#8f98a3', 0.3, { metalness: 0.8 }));
+  hull.scale.set(1, 0.18, 1);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(30, 1.5, 10, 64), std('#5a636d', 0.4, { metalness: 0.7 }));
+  ring.rotation.x = Math.PI / 2;
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(11, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2), std('#9fe8ff', 0.05, { transparent: true, opacity: 0.8 }));
+  dome.position.y = 4;
+  g.add(hull, ring, dome);
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    const l = new THREE.Mesh(new THREE.SphereGeometry(0.9, 8, 6), std('#fff', 0.3, { emissive: i % 2 ? '#7cf' : '#ff6', emissiveIntensity: 2 }));
+    l.position.set(Math.cos(a) * 28, -1.5, Math.sin(a) * 28);
+    g.add(l);
+  }
+  const beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(6, 14, 60, 32, 1, true),
+    new THREE.MeshBasicMaterial({ color: '#b8f5ff', transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+  );
+  beam.position.y = -30;
+  g.add(beam);
+  return g;
+}
+
+/** An alien head to put on a beaten boss (the reveal). */
+export function makeRevealHead(): THREE.Group {
+  return alienHead(1.1);
+}
