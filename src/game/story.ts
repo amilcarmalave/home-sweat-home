@@ -102,7 +102,95 @@ const MOMENTS_OUT: Section[] = [
   },
 ];
 
-const LISTS = [MOMENTS_OUT, RESIDENTIAL, LIVING, DOWNTOWN, KITCHEN, ALIENS_OUT, ALIENS_IN, EXPERT_OUT, EXPERT_IN];
+/** Chapter 2's set pieces, at 1/30 scale in the living room (beats are 6.25 m). */
+const MOMENTS_IN: Section[] = [
+  {
+    // The house cat looks up over its cushion. At this size you are a very interesting bug.
+    id: 'cat-nap',
+    title: 'The cat',
+    beats: 22,
+    build: (s) => {
+      s.coins(0, 1, 4);
+      s.moment(5, { kind: 'freeze', who: 'cat', amount: 2.6 });
+      s.coins(0, 8, 6);
+      s.ob('book', -1, 13);
+      s.ob('cable', 1, 15);
+      s.arcOver(1, 15);
+    },
+  },
+  {
+    // It's awake now. Two looks, the second one long.
+    id: 'cat-nap-2',
+    title: 'The cat (again)',
+    beats: 24,
+    build: (s) => {
+      s.moment(3, { kind: 'freeze', who: 'cat', amount: 1.8 });
+      s.coins(0, 5, 3);
+      s.moment(9, { kind: 'freeze', who: 'cat', amount: 3.4 });
+      s.coins(0, 11, 6);
+      s.ob('toycar', 0, 17);
+      s.arcOver(0, 17);
+    },
+  },
+  {
+    // A breather on the rug. The Smart TV asks the question. Answer with your feet.
+    id: 'still-watching',
+    title: 'Are you still watching?',
+    beats: 26,
+    pace: 0.72,
+    breather: true,
+    build: (s) => {
+      s.coins(0, 2, 6, { step: 1 });
+      s.moment(17, { kind: 'choice', id: 'watching', left: 'YES', right: 'NO' });
+      s.coins(-1, 18, 4);
+      s.coins(1, 18, 4);
+    },
+  },
+  {
+    // Side-on along the sofa: pillow ramp, footstools, the long armrest.
+    id: 'cushion-hop',
+    title: 'Cushion hop',
+    beats: 30,
+    build: (s) => {
+      s.moment(0, { kind: 'side', amount: 30 });
+      s.chain(0, 3, ['pillow', 'footstool', 6, 'footstool', 7, 'armrest']);
+      s.special(0, 16, 3.4);
+      s.ob('book', 0, 25);
+    },
+  },
+  {
+    // Side-on through the charger cables and pop-ups: jump, duck, jump, duck.
+    id: 'charger-dash',
+    title: 'Charger dash',
+    beats: 26,
+    build: (s) => {
+      s.moment(0, { kind: 'side', amount: 26 });
+      s.ob('cable', 0, 3);
+      s.ob('popup', 0, 5.5);
+      s.ob('toycar', 0, 8);
+      s.ob('popup', 0, 10.5);
+      s.chain(0, 13, ['book']);
+      s.ob('cable', 0, 16);
+      s.ob('popup', 0, 18);
+      s.ob('cable', 0, 20);
+      s.coins(0, 21, 4);
+    },
+  },
+  {
+    // A flopped teddy across the rug and book stacks either side: shove it.
+    id: 'teddy-jam',
+    title: 'Teddy jam',
+    beats: 22,
+    build: (s) => {
+      s.moment(3, { kind: 'push', who: 'teddy', amount: 12 });
+      s.coins(0, 9, 8, { step: 0.5 });
+      s.ob('cable', -1, 16);
+      s.ob('cable', 1, 17);
+    },
+  },
+];
+
+const LISTS = [MOMENTS_OUT, MOMENTS_IN, RESIDENTIAL, LIVING, DOWNTOWN, KITCHEN, ALIENS_OUT, ALIENS_IN, EXPERT_OUT, EXPERT_IN];
 const sec = (id: string): Section => {
   const m = id.endsWith('~m');
   const base = m ? id.slice(0, -2) : id;
@@ -182,6 +270,27 @@ const CH2: Chapter = {
     'mug-alley': [Y('Who leaves this many mugs on the floor?'), F('You do.')],
     armrest: [F('Up the pillow, along the armrest. Mind the drop.')],
     'ad-storm': [M('Ad storm! Duck everything with a fake X.')],
+    'cat-nap': [Y('Is that… Mittens?'), F('At this size Mittens is a predator. Don’t be interesting.')],
+    'cat-nap-2': [M('Mittens is up. She’s seen something.')],
+    'still-watching': [F('Ease off. The TV’s trying to talk to you.'), A('ARE YOU STILL WATCHING?')],
+    'cushion-hop': [M('Along the sofa. The footstools are load-bearing.')],
+    'charger-dash': [F('Cables low, pop-ups high. Jump, duck, jump, duck.')],
+  },
+  moments: {
+    freeze: [F('Cat! FREEZE. You’re a crumb. Crumbs don’t move.')],
+    cleared: [M('She’s lost interest. Typical cat.')],
+    spotted: [A('…mrrrp?'), Y('It’s looking at me!'), F('RUN, crumb!')],
+    push: [Y('Teddy’s flopped across the rug.'), M('Shove him. Run in place!')],
+    pushHelp: [M('He’s heavier than he looks. I’ll lean on him.')],
+    pushed: [F('Teddy rolls. He seems fine with it.')],
+    side: [F('Side-on. Jump the low stuff, duck the high stuff.')],
+  },
+  choices: {
+    watching: [
+      [A('GREAT! AUTOPLAYING 14 MORE EPISODES.'), F('Wrong answer, rookie.')],
+      [A('I’LL ASSUME YES.'), M('Silence never works with these things.')],
+      [A('…'), M('It’s sulking. Good. Sulking TVs make mistakes.')],
+    ],
   },
   bossIntro: [M('The Smart TV is their relay. Kill the signal.'), F('Climb the books. Land on the power button.')],
   bossWin: [A('…are you still watching?'), Y('No.'), M('Relay down. Their signal’s scrambled for a block.')],
@@ -275,9 +384,12 @@ export const STORY: StageDef[] = [
     'first-contact~m', 'convoy', 'rush-hour', 8,
   ), { boss: 'salesman' }),
   chapterStage(base('living'), CH2, secs(
-    'floor-level', 'scout-raid', 'popups', 'toy-race', 6, 'pillow-fort', 'tiny-stack', 'tightrope', 'remote', 6,
-    'sock-heist', 'toy-train', 'cookie-wall', 'scout-raid~m', 'mug-alley', 6, 'armrest', 'book-stairs', 'sock-heist~m', 'ad-storm', 6,
-    'toy-race~m', 'popups~m', 'tiny-stack~m', 'remote~m', 6, 'pillow-fort~m', 'toy-train~m', 'cookie-wall~m', 'book-stairs~m', 8,
+    // Same workout shape as Chapter 1, with the living room's own moments.
+    'floor-level', 'scout-raid', 'cat-nap', 'popups', 'toy-race', 'still-watching',
+    'pillow-fort', 'tiny-stack', 'cushion-hop', 'remote', 6,
+    'sock-heist', 'teddy-jam', 'toy-train', 'cookie-wall', 'scout-raid~m', 'mug-alley', 6,
+    'armrest', 'cat-nap-2', 'sock-heist~m', 'ad-storm', 'charger-dash', 6,
+    'toy-race~m', 'tiny-stack~m', 'book-stairs', 8,
   ), { boss: 'tv' }),
   chapterStage({ ...base('residential'), ...downtown, specialName: 'Lost parcel', specialKind: 'parcel' }, CH3, secs(
     'dt-intro', 'abduction', 'rush-traffic', 'billboards', 6, 'wifi-march', 'saucer-sweep', 'abduction~m', 'newsstands', 6,

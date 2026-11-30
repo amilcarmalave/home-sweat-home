@@ -112,4 +112,26 @@ describe('moments: different moves than dodging', () => {
     expect(sim.grounded).toBe(true);
     expect(sim.speed).toBeGreaterThan(sim.stage.baseSpeed * 0.8);
   });
+
+  test('chapters 1 and 2 each use every kind of moment, a breather, and lines for all of it', () => {
+    for (const st of STORY.slice(0, 2)) {
+      const kinds = new Set(st.sections.flatMap((sec) => {
+        const ks: string[] = [];
+        sec.build({ ob() {}, mover() {}, convoy() {}, chain: () => 0, coins() {}, arcOver() {}, special() {}, power() {}, zone() {}, moment: (_b, m) => void ks.push(m.kind) });
+        return ks;
+      }));
+      expect([...kinds].sort(), st.id).toEqual(['choice', 'freeze', 'push', 'side']);
+      expect(st.sections.some((s) => s.breather), st.id).toBe(true);
+      const ml = st.chapter!.moments!;
+      for (const k of ['freeze', 'cleared', 'spotted', 'push', 'pushHelp', 'pushed', 'side'] as const) expect(ml[k]?.length, `${st.id} ${k}`).toBeGreaterThan(0);
+    }
+  });
+
+  test('the cat works like the scanner', () => {
+    const ch2 = STORY[1];
+    const stage: StageDef = { ...ch2, sections: [ch2.sections.find((s) => s.id === 'cat-nap')!], boss: null };
+    const sim = new RunnerSim({ stages: [stage] });
+    const ev = run(sim, 25, (s) => frame(s.moment ? 0 : 0.5), (s) => s.d > s.track.moments[0].z + 30);
+    expect(ev.filter((e) => e.type === 'freeze').map((e) => (e as { step: string }).step)).toEqual(['warn', 'scan', 'clear']);
+  });
 });

@@ -1771,6 +1771,98 @@ export function makeScanner(): THREE.Group {
   return g;
 }
 
+/**
+ * The house cat at 1/30 scale: a head the size of a garage, peering over a cushion,
+ * with eyes that sweep the rug. Its gaze is a yellow spot on the floor (`gaze`).
+ */
+export function makeCat(): THREE.Group {
+  const g = new THREE.Group();
+  const fur = std('#d88a3e', 0.9);
+  const furLight = std('#f3d9b5', 0.9);
+  const dark = std('#2a1c12', 0.6);
+  const head = new THREE.Group();
+  head.name = 'head';
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(5, 32, 20), fur);
+  skull.scale.set(1.15, 0.9, 0.9);
+  skull.castShadow = true;
+  head.add(skull);
+  for (const s of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(1.9, 3.6, 4), fur);
+    ear.position.set(s * 3.4, 4.3, -0.4);
+    ear.rotation.z = -s * 0.35;
+    head.add(ear);
+    const inner = new THREE.Mesh(new THREE.ConeGeometry(1.1, 2.4, 4), std('#f0a8a0', 0.8));
+    inner.position.set(s * 3.3, 4.1, 0.5);
+    inner.rotation.z = -s * 0.35;
+    head.add(inner);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(1.25, 20, 14), std('#ffd23a', 0.2, { emissive: '#ffb400', emissiveIntensity: 1.4 }));
+    eye.position.set(s * 2.1, 0.9, 3.75);
+    eye.scale.z = 0.6;
+    eye.name = 'eye';
+    head.add(eye);
+    const pupil = new THREE.Mesh(new THREE.BoxGeometry(0.32, 1.7, 0.3), dark);
+    pupil.position.set(s * 2.1, 0.9, 4.45);
+    pupil.name = 'pupil';
+    head.add(pupil);
+    for (const k of [-1, 0, 1]) {
+      const w = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.08, 0.08), std('#fff', 0.5));
+      w.position.set(s * 4.6, -1.3 + k * 0.45, 3.6);
+      w.rotation.z = s * k * 0.12;
+      head.add(w);
+    }
+  }
+  const muzzle = new THREE.Mesh(new THREE.SphereGeometry(1.9, 20, 12), furLight);
+  muzzle.scale.set(1.3, 0.8, 0.8);
+  muzzle.position.set(0, -1.4, 3.6);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 8), std('#e07a80', 0.5));
+  nose.position.set(0, -0.7, 4.95);
+  head.add(muzzle, nose);
+  head.position.y = 6.5;
+  g.add(head);
+  // Front paws on the cushion, and the cushion it's hiding behind.
+  for (const s of [-1, 1]) {
+    const paw = new THREE.Mesh(new THREE.SphereGeometry(1.6, 16, 10), furLight);
+    paw.scale.set(1, 0.6, 1.3);
+    paw.position.set(s * 3.6, 2.2, 3.4);
+    paw.name = s < 0 ? 'pawL' : 'pawR';
+    g.add(paw);
+  }
+  const cushion = new THREE.Mesh(new THREE.BoxGeometry(16, 2.4, 6), std('#6a7fb0', 0.9));
+  cushion.position.set(0, 1.2, 2.2);
+  cushion.castShadow = true;
+  g.add(cushion);
+  const gaze = new THREE.Mesh(
+    new THREE.CircleGeometry(1.1, 24),
+    new THREE.MeshBasicMaterial({ color: '#ffd23a', transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }),
+  );
+  gaze.rotation.x = -Math.PI / 2;
+  gaze.name = 'gaze';
+  gaze.visible = false;
+  g.userData.gaze = gaze;
+  g.visible = false;
+  return g;
+}
+
+/** A flopped teddy bear across the rug (you push it), Kenney's if loaded. Front at z = 0. */
+export function makeTeddy(): THREE.Group {
+  const g = new THREE.Group();
+  const m = model('furniture/bear', { h: 2.6, anchor: 'rear' });
+  if (m) g.add(m);
+  else {
+    const fur = std('#a0703f', 0.95);
+    const body = new THREE.Mesh(new THREE.SphereGeometry(1.1, 18, 12), fur);
+    body.position.set(0, 1.1, -1.1);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.75, 18, 12), fur);
+    head.position.set(0, 2.4, -1.1);
+    g.add(body, head);
+  }
+  const tag = once('teddy', () => tex.sign(['SHOVE', 'GENTLY'], '#ffe25a', '#3a3320', 256, 192));
+  const n = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.45), std('#fff', 0.8, { map: tag }));
+  n.position.set(0.25, 1.0, 0.08);
+  g.add(n);
+  return g;
+}
+
 /** A sign over one lane on two posts, for choices you answer by standing under one. */
 export function makeChoiceSign(text: string, color: string): THREE.Group {
   const g = new THREE.Group();

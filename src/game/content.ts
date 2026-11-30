@@ -218,6 +218,8 @@ export interface MomentDef {
   kind: MomentKind;
   /** freeze: seconds the scanner looks; push: metres to shove; side: beats side-on. */
   amount?: number;
+  /** Who's looking (freeze) or what's in the way (push). */
+  who?: 'scanner' | 'cat' | 'car' | 'teddy';
   /** choice: its id (the story's replies key off it) and the left and right signs. */
   id?: string;
   left?: string;

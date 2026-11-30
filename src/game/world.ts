@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { makeAgencyVan, makeMothership, makePowerGear, makePowerPickup, makeRevealHead } from './props';
 import { hasModel, model, pick, play } from './assets';
-import { makeChoiceSign, makeFrontDoor, makeRoadworks, makeScanner, makeStalledCar } from './props';
+import { makeCat, makeChoiceSign, makeFrontDoor, makeRoadworks, makeScanner, makeStalledCar, makeTeddy } from './props';
 import { box, makeBillsBoss, makeCar, makeDog, makeFridgeBoss, makeGolfCart, makeLateFee, makeObstacle, makePerson, makePetDoor, makeRoboVac, makeSpecial, makeTvOnStand, std, TvScreen } from './props';
 import { transitionBetween } from './session';
 import { TUNE, type RunnerSim } from './sim';
@@ -929,7 +929,9 @@ export class World {
   /** Per-stage moment props (front door, stalled cars, choice signs), rebuilt with the stage. */
   private moments = new THREE.Group();
   private scanner = makeScanner();
+  private cat = makeCat();
   private scannerT = -1;
+  private watcher: 'scanner' | 'cat' = 'scanner';
   private scanLook = 0;
   /** 0 = behind the runner, 1 = round the side. */
   private sideK = 0;
@@ -998,7 +1000,7 @@ export class World {
     this.scene.add(this.hemi, this.sun, this.sun.target, this.ufo, this.sparkles.group);
     this.van.visible = this.mother.visible = false;
     this.flyer.scale.setScalar(2.2);
-    this.scene.add(this.van, this.flyer, this.mother, this.moments, this.scanner);
+    this.scene.add(this.van, this.flyer, this.mother, this.moments, this.scanner, this.cat, this.cat.userData.gaze as THREE.Object3D);
 
     // Chevrons that light up in a lane when something is coming down it.
     const chevShape = new THREE.Shape();
@@ -1082,7 +1084,7 @@ export class World {
       for (const side of [-1, 1]) this.env.group.add(box(0.12, 0.1, len, std('#b6b1a6'), z.lane * LW + side * (LW / 2 - 0.05), 0.05, -(z.from + len / 2), false));
     }
     this.buildMoments(sim, !!next && transitionBetween(s, next) === 'shrink');
-    this.vanAhead = s.chapter?.van ? 1.5 : -30;
+    this.vanAhead = s.chapter?.van ? 1.5 : 70;
     this.envKey = key;
     this.scene.add(this.env.group);
     this.scene.fog = this.env.fog;
@@ -1183,13 +1185,14 @@ export class World {
     }
     for (const m of sim.track.moments) {
       if (m.kind === 'push') {
-        const car = makeStalledCar();
+        const teddy = m.who === 'teddy';
+        const car = teddy ? makeTeddy() : makeStalledCar();
         car.position.z = -(m.z + 0.7);
         car.userData.moment = m;
         car.userData.home = m.z + 0.45;
         this.moments.add(car);
         for (const lane of [-1, 1]) {
-          const w = makeRoadworks();
+          const w = teddy ? makeObstacle('bookstack', 1.8) : makeRoadworks();
           w.position.set(lane * LW, 0, -(m.z + 1.2));
           this.moments.add(w);
         }
@@ -1224,12 +1227,16 @@ export class World {
         o.position.z -= (o.userData.v as number) * dt;
       }
     }
-    // The scanner drops in ahead, sweeps the road, and leaves.
+    // The scanner drops in ahead, sweeps the road, and leaves (indoors: the cat looks up).
     const freezing = a?.m.kind === 'freeze';
-    if (freezing) this.scannerT = 0;
-    else if (this.scannerT >= 0) this.scannerT += dt;
+    if (freezing) {
+      this.scannerT = 0;
+      this.watcher = a!.m.who === 'cat' ? 'cat' : 'scanner';
+    } else if (this.scannerT >= 0) this.scannerT += dt;
+    const out = this.scannerT >= 0 && this.scannerT < 1.6;
+    this.renderCat(sim, dt, freezing && this.watcher === 'cat', out && this.watcher === 'cat');
     const sc = this.scanner;
-    sc.visible = freezing || (this.scannerT >= 0 && this.scannerT < 1.6);
+    sc.visible = this.watcher === 'scanner' && (freezing || out);
     if (sc.visible) {
       const fan = sc.getObjectByName('fan')!;
       const eye = sc.getObjectByName('eye') as THREE.Mesh;
@@ -1249,6 +1256,35 @@ export class World {
     }
   }
 
+  /** The cat: rises over its cushion ahead, eyes sweep the rug, sinks back down. */
+  private renderCat(sim: RunnerSim, dt: number, looking: boolean, leaving: boolean) {
+    const c = this.cat;
+    const gaze = c.userData.gaze as THREE.Mesh;
+    c.visible = looking || leaving;
+    gaze.visible = false;
+    if (!c.visible) return;
+    const a = sim.moment;
+    const rise = looking ? THREE.MathUtils.smoothstep(a!.step === 'warn' ? a!.t : 9, 0, 1.0) : 1 - THREE.MathUtils.smoothstep(this.scannerT, 0, 1.2);
+    c.position.set(0, -11 + rise * 11, -(sim.d + 30));
+    const head = c.getObjectByName('head')!;
+    const scanning = looking && a!.step === 'scan';
+    if (scanning) this.scanLook += dt * 2.4;
+    const look = scanning ? Math.sin(this.scanLook) : 0;
+    head.rotation.y = look * 0.35;
+    head.rotation.z = Math.sin(this.time * 0.9) * 0.06;
+    // Pupils: slits while it looks, wide when it spots you.
+    const wide = sim.stumbleT > 0 ? 3 : 1;
+    head.children.filter((o) => o.name === 'pupil').forEach((p) => (p.scale.x = THREE.MathUtils.lerp(p.scale.x, wide, Math.min(1, dt * 8))));
+    // The paw twitches.
+    const paw = c.getObjectByName('pawR')!;
+    paw.position.y = 2.2 + Math.max(0, Math.sin(this.time * 7)) * (scanning ? 0.25 : 0);
+    if (scanning) {
+      gaze.visible = true;
+      gaze.position.set(look * 2.6, 0.04, -(sim.d + 1.5));
+      gaze.scale.setScalar(1 + 0.08 * Math.sin(this.time * 9));
+    }
+  }
+
   /** Story moments: the Agency van, a saucer flyover, the Mothership, the salesman's mask. */
   private renderStory(sim: RunnerSim, dt: number) {
     const ch = sim.stage.chapter;
@@ -1256,6 +1292,8 @@ export class World {
     const early = sim.d - sim.stage.runway;
     // The van rides alongside on the left for the opening lines and on breathers, then peels off ahead.
     const want = (ch?.van && early < 90) || (sim.section?.breather && !sim.inBoss) ? 1.5 : 70;
+    // Coming back for a breather: it catches up from behind rather than reversing toward you.
+    if (want < 10 && this.vanAhead >= 65) this.vanAhead = -30;
     this.vanAhead += THREE.MathUtils.clamp((want - this.vanAhead) * 0.8, -7, 7) * dt;
     this.van.visible = sim.phase === 'running' && this.vanAhead > -25 && this.vanAhead < 65;
     if (this.van.visible) this.van.position.set(-5.0, 0, -(d + this.vanAhead));
