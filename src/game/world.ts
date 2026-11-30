@@ -138,7 +138,7 @@ function residentialEnv(track: Track, dusk = false): Env {
   return {
     group: g,
     background: tex.sky('#7fb6e6', '#f3d9b0'),
-    fog: dusk ? new THREE.Fog('#8d6a6e', 60, 220) : new THREE.Fog('#c9d8e4', 90, 260),
+    fog: dusk ? new THREE.Fog('#d9b9a8', 90, 260) : new THREE.Fog('#c9d8e4', 90, 260),
     update(d, t, dt) {
       for (const w of walkers) {
         const z = -w.obj.position.z;
@@ -925,13 +925,14 @@ export class World {
     this.sky.visible = s.setting === 'outdoor';
     this.scene.background = this.sky.visible ? null : this.env.background;
     this.scene.environment = this.sky.visible ? this.envOutdoor : this.envIndoor;
-    this.scene.environmentIntensity = this.sky.visible ? 0.35 : 0.55;
+    this.scene.environmentIntensity = this.sky.visible ? (s.dusk ? 0.6 : 0.35) : 0.55;
     if (s.setting === 'outdoor' && s.dusk) {
-      this.sun.color.set('#ff8a4a');
-      this.sun.intensity = 2.4;
-      this.hemi.color.set('#a98cc0');
-      this.hemi.groundColor.set('#3a2a2a');
-      this.hemi.intensity = 0.5;
+      // Golden hour, not night: warm low sun plus plenty of sky fill so obstacles read clearly.
+      this.sun.color.set('#ffb070');
+      this.sun.intensity = 3.2;
+      this.hemi.color.set('#e6d2f0');
+      this.hemi.groundColor.set('#6a5550');
+      this.hemi.intensity = 1.25;
     } else if (s.setting === 'outdoor') {
       // Low late-afternoon sun from the left-front.
       this.sun.color.set('#ffe2b8');
@@ -965,8 +966,8 @@ export class World {
     const key = dusk ? 'dusk' : 'day';
     if (key === this.skyKey) return;
     this.skyKey = key;
-    this.sunDir.set(dusk ? -30 : -32, dusk ? 1.6 : 26, dusk ? -24 : -8).normalize();
-    this.renderer.toneMappingExposure = dusk ? 0.86 : 0.95;
+    this.sunDir.set(dusk ? -30 : -32, dusk ? 5 : 26, dusk ? -24 : -8).normalize();
+    this.renderer.toneMappingExposure = 0.95;
     const u = this.sky.material.uniforms;
     u.turbidity.value = dusk ? 6 : 2.2;
     u.rayleigh.value = dusk ? 3 : 1.4;
@@ -1274,7 +1275,7 @@ export class World {
     const air = sim.grounded ? 0 : Math.min(1, Math.abs(sim.vy) / 12);
     r.scale.set(scale * (1 + this.kick * 0.15 - air * 0.04), scale * (1 - this.kick * 0.18 + air * 0.06), scale);
     // Lean into lane changes (roll) and look where you're going (yaw).
-    const lean = THREE.MathUtils.clamp(-sim.lateralV * 0.035, -0.32, 0.32);
+    const lean = THREE.MathUtils.clamp(-sim.lateralV * 0.015, -0.14, 0.14);
     this.roll += (lean - this.roll) * Math.min(1, dt * 12);
     r.rotation.y = spin + THREE.MathUtils.clamp(-sim.lateralV * 0.02, -0.25, 0.25);
     r.rotation.x = this.kick * 0.25;
@@ -1309,9 +1310,11 @@ export class World {
       this.camPos.copy(target);
       this.camLook.copy(look);
     }
+    // Steady camera: height and distance follow briskly, sideways it glides (no jolt on lane changes).
     const k = Math.min(1, dt * 9);
-    this.camPos.lerp(target, k);
-    this.camLook.lerp(look, k);
+    const kx = Math.min(1, dt * 4);
+    this.camPos.set(this.camPos.x + (target.x - this.camPos.x) * kx, this.camPos.y + (target.y - this.camPos.y) * k, this.camPos.z + (target.z - this.camPos.z) * k);
+    this.camLook.set(this.camLook.x + (look.x - this.camLook.x) * kx, this.camLook.y + (look.y - this.camLook.y) * k, this.camLook.z + (look.z - this.camLook.z) * k);
     this.camera.position.copy(this.camPos);
     if (this.shake > 0 && !paused) {
       this.shake = Math.max(0, this.shake - dt);
@@ -1320,8 +1323,6 @@ export class World {
       this.camera.position.y += (Math.random() - 0.5) * a;
     }
     this.camera.lookAt(this.camLook);
-    // Bank into lane changes.
-    this.camera.rotateZ(this.roll * 0.18);
     this.sky.position.copy(this.camera.position);
     const baseFov = this.portrait ? 78 : 62;
     const speedOver = Math.max(0, sim.speed / sim.stage.baseSpeed - 1);

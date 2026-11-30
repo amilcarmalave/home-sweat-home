@@ -92,13 +92,13 @@ describe('RunnerSim', () => {
     expect(has(ev, 'close')).toBe(true);
   });
 
-  test('jumping onto the van rides the roof for a bonus and slow-mo off the end', () => {
+  test('jumping onto the van rides the roof for a bonus (no slow-mo: speed stays steady)', () => {
     const sim = start(oneStage('van'));
     const ev = runUntil(sim, 45, actAt(25, 'jump'));
     expect(has(ev, 'hit')).toBe(false);
     const bonus = ev.find((e) => e.type === 'bonus');
     expect(bonus && 'label' in bonus && bonus.label).toBe(KINDS.van.bonusLabel);
-    expect(has(ev, 'slowmo')).toBe(true);
+    expect(has(ev, 'slowmo')).toBe(false);
   });
 
   test('jumping onto a phone zombie stomps it and bounces', () => {
@@ -189,6 +189,21 @@ describe('RunnerSim', () => {
     for (let i = 0; i < 120; i++) sim.step(DT, frame([], false, 1));
     expect(sim.speed).toBeGreaterThan(12 * 1.2);
     expect(sim.speed).toBeLessThanOrEqual(12 * (1 + TUNE.effortSpeed) + 1e-6);
+  });
+
+  test('running speed never dips except on a stumble (effort fading, warm-up ending, boost aside)', () => {
+    const stage = oneStage(null, { build: (s) => s.coins(0, 0, 20) });
+    stage.sections = [{ ...stage.sections[0], pace: 0.6 }, { id: 'y', beats: 20, build: () => {} }];
+    const sim = start(stage);
+    let last = 0;
+    let dips = 0;
+    for (let i = 0; i < 60 * 12; i++) {
+      // Effort comes and goes (a keyboard player tapping in bursts).
+      sim.step(DT, frame([], false, i % 180 < 60 ? 1 : 0));
+      if (sim.speed < last - 1e-6 && sim.stumbleT <= 0 && !sim.boosting) dips++;
+      last = sim.speed;
+    }
+    expect(dips).toBe(0);
   });
 
   test('the pace builds over the session and caps at minute 10', () => {

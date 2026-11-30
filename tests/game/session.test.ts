@@ -65,7 +65,7 @@ describe('the 20-minute session', () => {
       expect(tr.obstacles.some((o) => o.base + (o.def.top ?? 0) >= 2.5 && (o.def.ride || o.def.ramp))).toBe(true);
     }
     expect(full.stages[0].sections[0].pace).toBeLessThan(1);
-    expect(full.stages[full.stages.length - 1].after?.[0].pace).toBeLessThan(1);
+    expect(full.stages[full.stages.length - 1].after?.length).toBeGreaterThan(0);
   });
 
   test('a decent player gets through all of it in about 20 minutes, never stuck', () => {

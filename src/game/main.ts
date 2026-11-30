@@ -442,7 +442,6 @@ function feedback(events: GameEvent[]) {
       case 'bossEnd':
         if (e.won) {
           sfx.special();
-          slow = { scale: 0.35, left: 0.9 };
           for (let i = 0; i < 5; i++) world.sparkle(i % 3 - 1, sim.d + 4 + i, 1.5 + (i % 2), true);
           callout('BOSS DOWN <em>bonus!</em>');
         }

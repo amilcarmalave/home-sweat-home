@@ -113,6 +113,8 @@ export class RunnerSim {
   airT = 0;
   jumpBufferT = 0;
 
+  /** Running speed without boost or stumbles, m/s: only goes up. */
+  cruise = 0;
   /** Metres run this session, all stages. */
   distance = 0;
   /** Seconds spent running this session (across stages): the pace builds with it. */
@@ -429,10 +431,15 @@ export class RunnerSim {
     this.runTime += dt;
     const sec = this.track.sections[Math.max(0, this.sectionIdx - 1)];
     const sectionPace = this.inBoss ? 1 : sec?.pace ?? 1;
-    let target = s.baseSpeed * this.paceMult * sectionPace * (1 + TUNE.effortSpeed * this.effort);
+    // Cruise speed only ever builds (pace over the session, the warm-up easing in, running
+    // hard in place). It never drops back, so there are no unnatural slow spots.
+    const cap = s.baseSpeed * this.paceMult * (1 + TUNE.effortSpeed);
+    this.cruise = Math.min(cap, Math.max(this.cruise, s.baseSpeed * this.paceMult * sectionPace * (1 + TUNE.effortSpeed * this.effort)));
+    let target = this.cruise;
     if (this.boosting) target *= TUNE.boostSpeed;
     if (this.stumbleT > 0) target *= 0.55;
-    this.speed += (target - this.speed) * Math.min(1, dt * 4);
+    // Speed up briskly; settle back from a boost gently.
+    this.speed += (target - this.speed) * Math.min(1, dt * (target > this.speed ? 4 : 1.2));
     const prevD = this.d;
     this.d += this.speed * dt;
     this.distance += this.speed * dt;
@@ -589,7 +596,6 @@ export class RunnerSim {
           this.addBoost(TUNE.clearBoost);
           this.emit({ type: 'clear', points });
           if (o.ridden && o.def.slowmo) {
-            this.emit({ type: 'slowmo', seconds: 0.55, scale: 0.3 });
             this.word('SMOOTH!', 'great');
           } else if (o.close) {
             this.closeCalls++;

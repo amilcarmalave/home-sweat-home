@@ -64,9 +64,8 @@ const WARM_UP: Section[] = [
 const COOL_DOWN: Section[] = [
   {
     id: 'cool-down',
-    title: 'COOL-DOWN · slow jog',
+    title: 'VICTORY LAP · easy breathing',
     beats: 44,
-    pace: 0.65,
     build: (s) => {
       s.coins(0, 2, 16);
       s.coins(-1, 14, 10);
@@ -76,9 +75,8 @@ const COOL_DOWN: Section[] = [
   },
   {
     id: 'cool-down-walk',
-    title: 'Walk it off · breathe out',
+    title: 'Nearly home',
     beats: 36,
-    pace: 0.45,
     build: (s) => {
       s.coins(0, 2, 12);
       s.coins(-1, 16, 8);
@@ -89,7 +87,6 @@ const COOL_DOWN: Section[] = [
     id: 'front-steps',
     title: 'Home sweet home',
     beats: 14,
-    pace: 0.5,
     build: (s) => {
       s.chain(0, 4, ['stairs']);
       s.coins(0, 2, 4);
