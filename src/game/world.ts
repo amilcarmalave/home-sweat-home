@@ -3,7 +3,9 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { makeCap, makeCoin, makeRunner, tex, type Runner, type RunnerLook } from './art';
 import { SalesmanBoss, SmartTvBoss } from './boss';
 import type { PlacedCoin, PlacedObstacle, Track } from './content';
-import { box, makeBossTv, makeGolfCart, makeLateFee, makeObstacle, makeRoboVac, makeSpecial, std, TvScreen } from './props';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { Sky } from 'three/examples/jsm/objects/Sky.js';
+import { box, makeBossTv, makeCar, makeDog, makeGolfCart, makeLateFee, makeObstacle, makePerson, makeRoboVac, makeSpecial, std, TvScreen } from './props';
 import { TUNE, type RunnerSim } from './sim';
 
 const LW = TUNE.laneW;
@@ -16,7 +18,7 @@ interface Env {
   group: THREE.Group;
   background: THREE.Texture;
   fog: THREE.Fog;
-  update?(d: number, t: number): void;
+  update?(d: number, t: number, dt: number): void;
 }
 
 const HOUSE_COLORS = ['#c9d6df', '#e8d8b8', '#b9cfb0', '#e6c3b3', '#d8d0e6', '#f0e6c8'];
@@ -57,70 +59,216 @@ function residentialEnv(track: Track): Env {
     }
   }
 
-  // Houses, hedges, trees, lamps.
-  const roofMat = [std('#6d4c41', 0.8), std('#4e5560', 0.8), std('#8d3f2f', 0.8)];
-  const doorMat = std('#7a3b2a', 0.6);
-  const winMat = std('#a9c6d9', 0.15, { metalness: 0.3, emissive: '#ffd89a', emissiveIntensity: 0.18 });
-  const trimMat = std('#fafafa', 0.6);
+  // Houses (merged templates), hedges, trees, lamps, driveways with parked cars, bystanders.
   const hedgeMat = std('#3f6e2c', 0.95);
   const trunkMat = std('#6b4a32', 0.9);
   const leafMat = [std('#4f8a3a', 0.9), std('#6b9a3e', 0.9), std('#3d7a3a', 0.9)];
   const lampMat = std('#2b2f33', 0.5, { metalness: 0.6 });
   const fenceMat = std('#f5f5f0', 0.7);
-  const sidingCache = HOUSE_COLORS.map((c) => std('#fff', 0.85, { map: tex.siding(c) }));
-  const roofGeo = new THREE.CylinderGeometry(0.01, 1, 1, 4, 1);
-  roofGeo.rotateY(Math.PI / 4);
+  const concrete = std('#c9c4b8', 0.95);
+  const templates = HOUSE_COLORS.flatMap((c, i) => [houseTemplate(c, i, false), houseTemplate(c, i + 3, true)]);
+  const crownGeo = new THREE.IcosahedronGeometry(2.1, 2);
+  const people = bystanderTemplates();
+  const walkers: { obj: THREE.Object3D; dir: number; speed: number; phase: number }[] = [];
   let k = 0;
   for (let z = -30; z < L - 80; z += 17) {
     for (const side of [-1, 1]) {
       k++;
-      const x = side * (17 + ((k * 7) % 4));
-      const h = 4.5 + ((k * 13) % 3) * 0.8;
-      const w = 10 + ((k * 5) % 3);
-      const house = new THREE.Group();
+      const x = side * (17.5 + ((k * 7) % 3));
+      const house = templates[(k * 5) % templates.length].clone();
       house.position.set(x, 0, -z);
-      house.add(box(w, h, 9, sidingCache[k % sidingCache.length], 0, h / 2, 0));
-      const roof = new THREE.Mesh(roofGeo, roofMat[k % 3]);
-      roof.scale.set(w * 0.78, 3.2, 7);
-      roof.position.y = h + 1.6;
-      roof.castShadow = true;
-      house.add(roof);
-      const fx = -side * 4.52;
-      house.add(box(0.1, 2.3, 1.2, doorMat, fx, 1.15, 0, false));
-      for (const wz of [-2.8, 2.8]) {
-        house.add(box(0.1, 1.3, 1.6, winMat, fx, 2.4, wz, false));
-        house.add(box(0.14, 0.12, 1.8, trimMat, fx, 1.7, wz, false));
-      }
+      // Templates face +x; turn the right-hand houses to face the road.
+      house.rotation.y = side > 0 ? Math.PI : 0;
       g.add(house);
-      // Hedge or fence along the sidewalk.
-      if (k % 3) g.add(box(1.1, 1.1, 12, hedgeMat, side * 7.8, 0.55, -z));
+      // Hedge or picket fence along the sidewalk; a driveway with a parked car every third lot.
+      if (k % 3 === 0) {
+        const drive = new THREE.Mesh(new THREE.PlaneGeometry(6.5, 3.4), concrete);
+        drive.rotation.x = -Math.PI / 2;
+        drive.position.set(side * 10.3, 0.02, -z - 6);
+        drive.receiveShadow = true;
+        g.add(drive);
+        const car = makeCar(4.2);
+        car.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+        car.position.set(side * 9.0, 0, -z - 6);
+        g.add(car);
+      } else if (k % 3 === 1) g.add(box(1.1, 1.1, 12, hedgeMat, side * 7.8, 0.55, -z));
       else for (let p = -5; p <= 5; p += 0.6) g.add(box(0.1, 0.9, 0.1, fenceMat, side * 7.6, 0.45, -z + p, false));
-      // Tree.
+      // Tree: trunk and a two-part crown.
       if (k % 2) {
-        const tz = -z - 8;
-        g.add(box(0.35, 2.6, 0.35, trunkMat, side * 9.5, 1.3, tz));
-        const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(2.1, 1), leafMat[k % 3]);
-        crown.position.set(side * 9.5, 3.9, tz);
-        crown.castShadow = true;
-        g.add(crown);
+        const tz = -z - 9;
+        g.add(box(0.35, 2.8, 0.35, trunkMat, side * 9.5, 1.4, tz));
+        const crowns: [number, number][] = [
+          [3.9, 1],
+          [5.0, 0.7],
+        ];
+        for (const [dy, sc] of crowns) {
+          const crown = new THREE.Mesh(crownGeo, leafMat[(k + Math.round(dy)) % 3]);
+          crown.position.set(side * 9.5 + (dy > 4 ? 0.4 : 0), dy, tz);
+          crown.scale.setScalar(sc);
+          crown.castShadow = true;
+          g.add(crown);
+        }
       }
       // Street lamp.
       if (k % 4 === 0) {
         g.add(box(0.14, 5, 0.14, lampMat, side * 4.6, 2.5, -z + 4));
         g.add(box(1.0, 0.12, 0.25, lampMat, side * 4.15, 5, -z + 4));
+        g.add(box(0.4, 0.08, 0.2, std('#fff6d8', 0.3, { emissive: '#ffe2a0', emissiveIntensity: 0.5 }), side * 3.8, 4.92, -z + 4, false));
       }
       // Mailbox.
       if (k % 3 === 1) {
         g.add(box(0.1, 1.0, 0.1, trunkMat, side * 7.0, 0.5, -z + 3, false));
         g.add(box(0.35, 0.3, 0.55, std('#2b3a55', 0.4, { metalness: 0.5 }), side * 7.0, 1.1, -z + 3));
       }
+      // Bystanders on the sidewalk: some stroll, some stand and watch you go by.
+      if (k % 2 === 0 || k % 5 === 1) {
+        const p = people[(k * 3) % people.length].clone();
+        p.userData.legs = [p.children[0], p.children[2]];
+        const walk = k % 3 !== 0;
+        p.position.set(side * (5.1 + ((k * 11) % 10) / 10), 0.12, -z - ((k * 13) % 15));
+        p.rotation.y = walk ? (k % 2 ? 0 : Math.PI) : side > 0 ? -Math.PI / 2 : Math.PI / 2;
+        p.userData.dynamic = true;
+        g.add(p);
+        walkers.push({ obj: p, dir: walk ? (k % 2 ? 1 : -1) : 0, speed: 1 + (k % 4) * 0.25, phase: k });
+      }
     }
   }
+  batchStatic(g);
   return {
     group: g,
     background: tex.sky('#7fb6e6', '#f3d9b0'),
-    fog: new THREE.Fog('#efd7b4', 60, 170),
+    fog: new THREE.Fog('#c9d8e4', 90, 260),
+    update(d, t, dt) {
+      for (const w of walkers) {
+        const z = -w.obj.position.z;
+        if (Math.abs(z - d) > 110) continue;
+        const legs = w.obj.userData.legs as THREE.Object3D[] | undefined;
+        if (w.dir) {
+          w.obj.position.z -= w.dir * w.speed * dt;
+          legs?.forEach((l, i) => (l.rotation.x = Math.sin(t * 6 * w.speed + w.phase + i * Math.PI) * 0.5));
+          w.obj.position.y = 0.12 + Math.abs(Math.sin(t * 6 * w.speed + w.phase)) * 0.04;
+        } else {
+          // Watching: turn to follow the runner.
+          w.obj.rotation.y = Math.atan2(-w.obj.position.x, z - d);
+          w.obj.position.y = 0.12 + Math.abs(Math.sin(t * 2 + w.phase)) * 0.02;
+        }
+      }
+    },
   };
+}
+
+/** A house with real window frames, sills, cornices, shutters, a porch and a chimney, merged per material. Faces +x. */
+function houseTemplate(color: string, seed: number, twoStorey: boolean): THREE.Group {
+  const parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const add = (mat: THREE.Material, geo: THREE.BufferGeometry, x: number, y: number, z: number) => {
+    geo.translate(x, y, z);
+    if (!parts.has(mat)) parts.set(mat, []);
+    parts.get(mat)!.push(geo);
+  };
+  const M = houseMats(color, seed);
+  const w = 10 + (seed % 3);
+  const h = twoStorey ? 6.2 : 4.4;
+  const D = 9;
+  const fx = D / 2;
+  add(M.siding, new THREE.BoxGeometry(D, h, w), 0, h / 2, 0);
+  add(M.stone, new THREE.BoxGeometry(D + 0.15, 0.5, w + 0.15), 0, 0.25, 0);
+  // Cornice under the eaves and corner boards.
+  for (const sx of [-1, 1]) add(M.trim, new THREE.BoxGeometry(0.55, 0.28, w + 0.7), sx * (fx + 0.12), h - 0.05, 0);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(M.trim, new THREE.BoxGeometry(0.22, h, 0.22), sx * fx, h / 2, sz * (w / 2));
+  // Gable roof along the street.
+  const tri = new THREE.Shape();
+  tri.moveTo(-fx - 0.6, 0);
+  tri.lineTo(fx + 0.6, 0);
+  tri.lineTo(0, twoStorey ? 3.2 : 2.8);
+  tri.closePath();
+  const roofGeo = new THREE.ExtrudeGeometry(tri, { depth: w + 0.9, bevelEnabled: false });
+  add(M.roof, roofGeo, 0, h + 0.05, -(w + 0.9) / 2);
+  add(M.brick, new THREE.BoxGeometry(0.9, 2.6, 0.9), -1.8, h + 1.8, w / 2 - 1.6);
+  // Windows: glass, frame, mullions, sill, header and shutters; ground floor and (if any) upper floor.
+  const rows = twoStorey ? [1.9, 4.5] : [2.1];
+  const cols = [-w / 2 + 1.8, w / 2 - 1.8, ...(twoStorey ? [0] : [])];
+  for (const y of rows) {
+    for (const z of cols) {
+      if (y < 3 && Math.abs(z) < 0.5) continue; // the door goes there
+      add(M.glass, new THREE.BoxGeometry(0.06, 1.35, 1.5), fx + 0.02, y, z);
+      add(M.trim, new THREE.BoxGeometry(0.14, 0.13, 1.75), fx + 0.05, y + 0.74, z);
+      add(M.trim, new THREE.BoxGeometry(0.14, 0.13, 1.75), fx + 0.05, y - 0.74, z);
+      add(M.trim, new THREE.BoxGeometry(0.14, 1.6, 0.13), fx + 0.05, y, z + 0.82);
+      add(M.trim, new THREE.BoxGeometry(0.14, 1.6, 0.13), fx + 0.05, y, z - 0.82);
+      add(M.trim, new THREE.BoxGeometry(0.08, 1.35, 0.06), fx + 0.06, y, z);
+      add(M.trim, new THREE.BoxGeometry(0.08, 0.06, 1.5), fx + 0.06, y + 0.1, z);
+      add(M.trim, new THREE.BoxGeometry(0.34, 0.1, 2.0), fx + 0.15, y - 0.85, z);
+      add(M.trim, new THREE.BoxGeometry(0.24, 0.2, 2.0), fx + 0.1, y + 0.92, z);
+      for (const s of [-1, 1]) add(M.shutter, new THREE.BoxGeometry(0.06, 1.4, 0.5), fx + 0.05, y, z + s * 1.15);
+    }
+  }
+  // Door with frame, step, and a little porch on two columns.
+  add(M.door, new THREE.BoxGeometry(0.1, 2.2, 1.1), fx + 0.03, 1.6, 0);
+  add(M.trim, new THREE.BoxGeometry(0.16, 0.18, 1.5), fx + 0.06, 2.8, 0);
+  for (const s of [-1, 1]) add(M.trim, new THREE.BoxGeometry(0.16, 2.3, 0.15), fx + 0.06, 1.65, s * 0.66);
+  add(M.stone, new THREE.BoxGeometry(2.0, 0.3, 3.0), fx + 1.0, 0.15, 0);
+  add(M.stone, new THREE.BoxGeometry(0.6, 0.18, 1.6), fx + 2.2, 0.09, 0);
+  for (const s of [-1, 1]) add(M.trim, new THREE.BoxGeometry(0.22, 2.7, 0.22), fx + 1.8, 1.65, s * 1.3);
+  add(M.roof, new THREE.BoxGeometry(2.3, 0.2, 3.3), fx + 1.1, 3.05, 0);
+  add(M.trim, new THREE.BoxGeometry(0.1, 0.25, 3.3), fx + 2.25, 2.92, 0);
+  const g = new THREE.Group();
+  for (const [mat, geos] of parts) {
+    const m = new THREE.Mesh(mergeGeometries(geos.map((x) => (x.index ? x.toNonIndexed() : x))), mat);
+    m.castShadow = mat !== M.glass;
+    m.receiveShadow = true;
+    g.add(m);
+  }
+  return g;
+}
+
+function makeHouseMats(color: string, seed: number) {
+  const roofs = ['#5d4037', '#4e5560', '#7f3b2c', '#3d4a3a'];
+  const doors = ['#7a2e24', '#1e4d6b', '#2f5d3a', '#3b2a4a'];
+  const shutters = ['#2b3a55', '#3d5a3a', '#5a2e2e', '#444444'];
+  return {
+    siding: std('#fff', 0.85, { map: tex.siding(color) }),
+    trim: std('#fbfaf5', 0.55),
+    roof: std(roofs[seed % 4], 0.85),
+    glass: new THREE.MeshPhysicalMaterial({ color: '#8fb3c9', roughness: 0.05, metalness: 0.1, clearcoat: 1, emissive: '#ffd89a', emissiveIntensity: 0.08 }),
+    door: std(doors[seed % 4], 0.45),
+    shutter: std(shutters[(seed + 1) % 4], 0.6),
+    brick: std('#8e4a35', 0.9),
+    stone: std('#b9b2a3', 0.9),
+  };
+}
+
+const houseMatCache = new Map<string, ReturnType<typeof makeHouseMats>>();
+function houseMats(color: string, seed: number) {
+  const key = `${color}:${seed % 4}`;
+  if (!houseMatCache.has(key)) houseMatCache.set(key, makeHouseMats(color, seed));
+  return houseMatCache.get(key)!;
+}
+
+/** A handful of everyday people (archetypes in plain clothes), cloned along the sidewalks. */
+function bystanderTemplates(): THREE.Object3D[] {
+  const looks = [
+    { top: '#c0392b', legs: '#2c3e50' },
+    { top: '#f1c40f', legs: '#34495e', hair: '#8b5a2b', skin: '#e0b391' },
+    { top: '#27ae60', legs: '#2d2d2d', skin: '#8d5a3b' },
+    { top: '#ecf0f1', legs: '#3b5998', hair: '#d9c07a', skin: '#f1c9a5' },
+    { top: '#8e44ad', legs: '#222', skin: '#a26a45', hair: '#111' },
+    { top: '#e67e22', legs: '#4a4a4a', hair: '#bdbdbd', skin: '#e8b996' },
+  ];
+  return looks.map((l, i) => {
+    const p = makePerson(l);
+    if (i === 2) {
+      // Dog walker.
+      const dog = makeDog();
+      dog.scale.setScalar(0.8);
+      dog.position.set(0.6, 0, 0.6);
+      p.add(dog);
+    }
+    if (i === 4) {
+      // Phone out, of course.
+      p.add(box(0.08, 0.14, 0.02, std('#111', 0.3, { emissive: '#7fd3ff', emissiveIntensity: 1 }), 0.15, 1.3, 0.3, false));
+    }
+    return p;
+  });
 }
 
 function livingEnv(track: Track): Env {
@@ -218,6 +366,7 @@ function livingEnv(track: Track): Env {
   // Far wall: the Smart TV backs up against it.
   g.add(box(100, 75, 1, wallMat, 0, 37.5, -(track.length + 130), false));
 
+  batchStatic(g);
   return {
     group: g,
     background: tex.sky('#2a1d14', '#5a4130'),
@@ -249,6 +398,48 @@ function makeUfo(): THREE.Group {
   g.add(beam);
   g.visible = false;
   return g;
+}
+
+// ---------- static batching ----------
+
+/**
+ * Merge all static scenery meshes into one mesh per material per 80 m chunk of
+ * track, so a street of hundreds of houses, trees, fences and dashes costs a
+ * few dozen draw calls instead of thousands, while chunks behind or far ahead
+ * are still culled. Objects marked `userData.dynamic` (bystanders) are kept.
+ */
+function batchStatic(root: THREE.Group, chunk = 80): void {
+  root.updateMatrixWorld(true);
+  const buckets = new Map<string, { mat: THREE.Material; geos: THREE.BufferGeometry[]; shadow: boolean }>();
+  const remove: THREE.Object3D[] = [];
+  const visit = (o: THREE.Object3D) => {
+    if (o.userData.dynamic) return;
+    if (o instanceof THREE.Mesh && !Array.isArray(o.material) && !(o instanceof THREE.InstancedMesh)) {
+      const geo = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrixWorld);
+      for (const name of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(name)) geo.deleteAttribute(name);
+      if (!geo.attributes.uv) return;
+      geo.computeBoundingBox();
+      const zc = Math.floor(-((geo.boundingBox!.min.z + geo.boundingBox!.max.z) / 2) / chunk);
+      const key = `${o.material.uuid}:${zc}`;
+      if (!buckets.has(key)) buckets.set(key, { mat: o.material, geos: [], shadow: false });
+      const b = buckets.get(key)!;
+      b.geos.push(geo);
+      b.shadow ||= o.castShadow;
+      remove.push(o);
+      return;
+    }
+    for (const c of o.children) visit(c);
+  };
+  for (const c of [...root.children]) visit(c);
+  for (const o of remove) o.parent?.remove(o);
+  for (const b of buckets.values()) {
+    const merged = mergeGeometries(b.geos);
+    if (!merged) continue;
+    const m = new THREE.Mesh(merged, b.mat);
+    m.castShadow = b.shadow;
+    m.receiveShadow = true;
+    root.add(m);
+  }
 }
 
 // ---------- sparkles ----------
@@ -316,7 +507,7 @@ export interface Bubble {
 export class World {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(62, 1, 0.1, 500);
+  readonly camera = new THREE.PerspectiveCamera(62, 1, 0.1, 290);
   private sun: THREE.DirectionalLight;
   private hemi: THREE.HemisphereLight;
   private env: Env | null = null;
@@ -340,6 +531,11 @@ export class World {
   private boostGlow: THREE.Mesh;
   private portrait = false;
   private kick = 0;
+  private sky = new Sky();
+  private envOutdoor: THREE.Texture;
+  private envIndoor: THREE.Texture;
+  /** Direction to the sun (outdoors): low late-afternoon light from ahead-left. */
+  private sunDir = new THREE.Vector3(-32, 26, -8).normalize();
 
   constructor(canvas: HTMLCanvasElement, look: RunnerLook) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -347,13 +543,28 @@ export class World {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 0.95;
 
-    // Something for metal and varnish to reflect (coins, caps, van paint, floorboards).
+    // Reflections: the real sky outdoors (van paint, coins, glass), a warm room indoors.
+    const u = this.sky.material.uniforms;
+    u.turbidity.value = 2.2;
+    u.rayleigh.value = 1.4;
+    u.mieCoefficient.value = 0.006;
+    u.mieDirectionalG.value = 0.86;
+    u.sunPosition.value.copy(this.sunDir);
+    this.sky.scale.setScalar(320);
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.55;
+    const skyScene = new THREE.Scene();
+    const skyCopy = new Sky();
+    skyCopy.material.uniforms = THREE.UniformsUtils.clone(u);
+    skyCopy.material.uniforms.showSunDisc.value = 0;
+    skyCopy.scale.setScalar(450);
+    skyScene.add(skyCopy);
+    this.envOutdoor = pmrem.fromScene(skyScene, 0).texture;
+    this.envIndoor = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environment = this.envOutdoor;
     pmrem.dispose();
+    this.scene.add(this.sky);
 
     this.hemi = new THREE.HemisphereLight('#cfe6ff', '#6b5a3a', 1.1);
     this.sun = new THREE.DirectionalLight('#ffe2b8', 2.6);
@@ -367,6 +578,9 @@ export class World {
     sc.near = 1;
     sc.far = 120;
     this.sun.shadow.bias = -0.0004;
+    // Soft shadow edges (PCF with a blur radius).
+    this.sun.shadow.radius = 4;
+    this.sun.shadow.blurSamples = 12;
     this.sun.shadow.normalBias = 0.03;
     this.scene.add(this.hemi, this.sun, this.sun.target, this.ufo, this.sparkles.group);
 
@@ -427,14 +641,17 @@ export class World {
     }
     this.envKey = key;
     this.scene.add(this.env.group);
-    this.scene.background = this.env.background;
     this.scene.fog = this.env.fog;
+    this.sky.visible = s.setting === 'outdoor';
+    this.scene.background = this.sky.visible ? null : this.env.background;
+    this.scene.environment = this.sky.visible ? this.envOutdoor : this.envIndoor;
+    this.scene.environmentIntensity = this.sky.visible ? 0.35 : 0.55;
     if (s.setting === 'outdoor') {
       this.sun.color.set('#ffe2b8');
-      this.sun.intensity = 2.6;
+      this.sun.intensity = 3.4;
       this.hemi.color.set('#cfe6ff');
       this.hemi.groundColor.set('#6b5a3a');
-      this.hemi.intensity = 1.1;
+      this.hemi.intensity = 0.5;
     } else {
       this.sun.color.set('#ffd9a0');
       this.sun.intensity = 1.9;
@@ -692,6 +909,7 @@ export class World {
     if (!paused) {
       this.syncItems(sim, dt);
       this.sparkles.update(dt);
+      this.env?.update?.(sim.d, this.time, dt);
     }
     this.renderBosses(sim);
     this.renderChaser(sim, paused ? 0 : dt);
@@ -764,6 +982,7 @@ export class World {
       this.camera.position.y += (Math.random() - 0.5) * a;
     }
     this.camera.lookAt(this.camLook);
+    this.sky.position.copy(this.camera.position);
     const baseFov = this.portrait ? 78 : 62;
     const speedOver = Math.max(0, sim.speed / sim.stage.baseSpeed - 1);
     const want = baseFov + (sim.boosting ? 12 : 0) + Math.min(10, speedOver * 14);
@@ -774,7 +993,8 @@ export class World {
 
     // Shadow camera follows the runner.
     const indoor = sim.stage.setting === 'indoor';
-    this.sun.position.set(sim.x + (indoor ? 30 : -25), indoor ? 45 : 32, -d - 10 + (indoor ? 10 : -18));
+    if (indoor) this.sun.position.set(sim.x + 30, 45, -d);
+    else this.sun.position.set(sim.x, 0, -d - 14).addScaledVector(this.sunDir, 45);
     this.sun.target.position.set(sim.x, 0, -d - 14);
     if (!paused) this.hitFlash = Math.max(0, this.hitFlash - dt * 3);
 

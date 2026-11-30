@@ -180,7 +180,8 @@ export function makeCoin(): THREE.Object3D {
       g.fillRect(114, 146, 28, 44);
     });
     const gold = new THREE.MeshStandardMaterial({ color: '#e8b530', metalness: 0.9, roughness: 0.28 });
-    const faceMat = new THREE.MeshStandardMaterial({ map: face, metalness: 0.75, roughness: 0.3 });
+    // The emblem is stamped: the same picture drives a bump map, so the house stands in relief.
+    const faceMat = new THREE.MeshStandardMaterial({ map: face, bumpMap: face, bumpScale: 3, metalness: 0.8, roughness: 0.28 });
     const geo = new THREE.CylinderGeometry(0.32, 0.32, 0.07, 32);
     geo.rotateX(Math.PI / 2);
     const rim = new THREE.TorusGeometry(0.32, 0.035, 8, 32);
@@ -226,7 +227,7 @@ export function makeCap(): THREE.Object3D {
     geo.computeVertexNormals();
     geo.rotateX(Math.PI / 2);
     const side = new THREE.MeshStandardMaterial({ color: '#c9c2b4', metalness: 0.85, roughness: 0.35 });
-    const face = new THREE.MeshStandardMaterial({ map: top, metalness: 0.45, roughness: 0.35 });
+    const face = new THREE.MeshStandardMaterial({ map: top, bumpMap: top, bumpScale: 2, metalness: 0.45, roughness: 0.35 });
     capParts = { geo, mats: [side, face, side] };
   }
   const m = new THREE.Mesh(capParts.geo, capParts.mats);

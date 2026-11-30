@@ -57,6 +57,14 @@ function noteInput(f: ActionFrame) {
     $('boostHint').textContent = control('boost').toUpperCase();
   }
 }
+/** Phone vibration, only once the page may (after the player has tapped or pressed something). */
+function buzz(pattern: number | number[]) {
+  try {
+    if ((navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation?.hasBeenActive) navigator.vibrate?.(pattern);
+  } catch {
+    /* not supported */
+  }
+}
 /** Slow motion: scale and seconds left (real time). */
 let slow = { scale: 1, left: 0 };
 
@@ -421,14 +429,14 @@ function feedback(events: GameEvent[]) {
         bigWord(`${e.chaser.toUpperCase()}!`, 'bad');
         sfx.hit();
         sfx.chaser();
-        navigator.vibrate?.(120);
+        buzz(120);
         break;
       case 'caught':
         world.onHit();
         bigWord('CAUGHT!', 'bad');
         callout(`${e.chaser} · <em>−${e.penalty}</em> · combo lost`, 'bad');
         sfx.caught();
-        navigator.vibrate?.([80, 60, 160]);
+        buzz([80, 60, 160]);
         break;
       case 'released':
         bigWord('KEEP GOING!', 'good');

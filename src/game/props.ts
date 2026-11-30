@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { makeSalesman, tex } from './art';
 import type { KindId, SpecialKind } from './content';
 
@@ -187,43 +188,86 @@ function makeSprinkler(): THREE.Object3D {
   return g;
 }
 
-function makeCar(len: number): THREE.Object3D {
+function rbox(w: number, h: number, d: number, r: number, mat: THREE.Material | THREE.Material[], x = 0, y = h / 2, z = 0): THREE.Mesh {
+  const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 4, r), mat);
+  m.position.set(x, y, z);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  return m;
+}
+
+const W = {
+  tire: std('#161616', 0.85),
+  rim: std('#c9ced3', 0.25, { metalness: 0.9 }),
+  hub: std('#8b9298', 0.3, { metalness: 0.8 }),
+  arch: std('#0d0d0d', 0.9),
+  chrome: std('#dfe3e6', 0.15, { metalness: 1 }),
+  head: std('#fffbe8', 0.2, { emissive: '#fff4c8', emissiveIntensity: 0.4 }),
+};
+
+/** A real-looking wheel: tyre with a rounded profile, alloy rim with spokes, hub cap, dark arch. */
+export function realWheel(r: number, w: number, x: number, z: number): THREE.Group {
   const g = new THREE.Group();
-  g.add(box(1.8, 0.7, len, M.carBody, 0, 0.62, -len / 2));
-  const cabin = box(1.6, 0.5, len * 0.5, M.glass, 0, 1.2, -len * 0.55);
-  g.add(cabin);
-  g.add(box(1.62, 0.06, len * 0.5, M.carBody, 0, 1.47, -len * 0.55, false));
-  for (const z of [-0.8, -(len - 0.8)]) {
-    for (const x of [-0.85, 0.85]) {
-      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.22, 16), M.tire);
-      w.rotation.z = Math.PI / 2;
-      w.position.set(x, 0.3, z);
-      g.add(w);
-    }
+  const side = Math.sign(x) || 1;
+  const tyre = new THREE.Mesh(new THREE.TorusGeometry(r * 0.78, r * 0.24, 10, 28), W.tire);
+  tyre.rotation.y = Math.PI / 2;
+  tyre.scale.set(1, 1, w / (r * 0.48));
+  tyre.castShadow = true;
+  const rim = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.6, r * 0.6, w * 0.7, 24), W.rim);
+  rim.rotation.z = Math.PI / 2;
+  g.add(tyre, rim);
+  for (let i = 0; i < 5; i++) {
+    const spoke = box(0.02, r * 1.0, r * 0.12, W.hub, side * w * 0.36, 0, 0, false);
+    spoke.rotation.x = (i / 5) * Math.PI;
+    g.add(spoke);
   }
-  for (const x of [-0.7, 0.7]) g.add(box(0.2, 0.12, 0.04, M.brake, x, 0.75, 0.01, false));
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.16, r * 0.16, w * 0.8, 12), W.chrome);
+  cap.rotation.z = Math.PI / 2;
+  g.add(cap);
+  const arch = new THREE.Mesh(new THREE.TorusGeometry(r * 1.08, r * 0.1, 6, 20, Math.PI), W.arch);
+  arch.rotation.y = Math.PI / 2;
+  arch.position.x = side * 0.02;
+  g.add(arch);
+  g.position.set(x, r, z);
+  return g;
+}
+
+export function makeCar(len: number): THREE.Object3D {
+  const g = new THREE.Group();
+  g.add(rbox(1.8, 0.62, len, 0.2, M.carBody, 0, 0.66, -len / 2));
+  // Cabin: rounded glass house with a body-coloured roof.
+  g.add(rbox(1.62, 0.5, len * 0.52, 0.18, M.glass, 0, 1.16, -len * 0.55));
+  g.add(rbox(1.6, 0.08, len * 0.46, 0.04, M.carBody, 0, 1.43, -len * 0.55));
+  for (const z of [-0.85, -(len - 0.85)]) for (const x of [-0.86, 0.86]) g.add(realWheel(0.32, 0.22, x, z));
+  for (const x of [-0.68, 0.68]) g.add(box(0.26, 0.12, 0.04, M.brake, x, 0.82, 0.02, false), box(0.3, 0.14, 0.04, W.head, x, 0.75, -len - 0.02, false));
+  g.add(box(1.7, 0.1, 0.12, W.chrome, 0, 0.42, 0.04, false));
+  for (const x of [-0.95, 0.95]) g.add(box(0.14, 0.1, 0.18, M.carBody, x, 1.05, -len * 0.3, false));
   return g;
 }
 
 function makeVan(len: number): THREE.Object3D {
   const g = new THREE.Group();
   const logo = once('van', () => tex.sign(['PARCELZ', 'we tried!'], '#f3f1ea', '#6b4a2b', 512, 256));
-  g.add(box(2.0, 1.15, len - 1.2, M.vanBody, 0, 0.3 + 0.575, -(len - 1.2) / 2));
-  g.add(box(1.95, 0.9, 1.3, M.vanBody, 0, 0.3 + 0.45, -(len - 0.65)));
-  g.add(box(1.8, 0.45, 0.05, M.glass, 0, 1.0, -len - 0.01, false));
-  g.add(box(2.02, 0.16, len - 1.3, M.vanStripe, 0, 0.75, -(len - 1.2) / 2, false));
-  const l = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.85), std('#fff', 0.5, { map: logo }));
-  l.position.set(0, 0.95, 0.011);
+  // Rounded cargo body, then a lower cab with a sloped windscreen at the far end.
+  g.add(rbox(2.0, 1.15, len - 1.3, 0.16, M.vanBody, 0, 0.3 + 0.575, -(len - 1.3) / 2));
+  const cab = rbox(1.96, 0.95, 1.5, 0.28, M.vanBody, 0, 0.3 + 0.47, -(len - 0.75));
+  g.add(cab);
+  const screen = box(1.7, 0.5, 0.06, M.glass, 0, 1.0, -(len - 0.2), false);
+  screen.rotation.x = -0.5;
+  g.add(screen);
+  for (const x of [-1.0, 1.0]) g.add(box(0.04, 0.4, 0.9, M.glass, x, 1.0, -(len - 0.8), false));
+  g.add(box(2.02, 0.16, len - 1.4, M.vanStripe, 0, 0.72, -(len - 1.3) / 2, false));
+  // Rear doors: split line, handles, logo.
+  g.add(box(0.03, 1.0, 0.02, std('#9a9890', 0.5), 0, 0.92, 0.012, false));
+  for (const x of [-0.12, 0.12]) g.add(box(0.06, 0.18, 0.04, W.chrome, x, 0.9, 0.03, false));
+  const l = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.75), std('#fff', 0.5, { map: logo }));
+  l.position.set(0, 1.12, 0.013);
   g.add(l);
-  for (const x of [-0.85, 0.85]) g.add(box(0.16, 0.22, 0.04, M.brake, x, 0.65, 0.02, false));
-  for (const z of [-1.1, -(len - 1.1)]) {
-    for (const x of [-0.95, 0.95]) {
-      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.24, 18), M.tire);
-      w.rotation.z = Math.PI / 2;
-      w.position.set(x, 0.32, z);
-      g.add(w);
-    }
-  }
+  g.add(rbox(2.04, 0.22, 0.25, 0.06, std('#2a2a2a', 0.7), 0, 0.36, 0.05));
+  for (const x of [-0.82, 0.82]) g.add(box(0.16, 0.26, 0.04, M.brake, x, 0.66, 0.02, false));
+  for (const x of [-0.75, 0.75]) g.add(box(0.3, 0.16, 0.05, W.head, x, 0.72, -len - 0.02, false));
+  for (const x of [-1.08, 1.08]) g.add(box(0.12, 0.18, 0.06, std('#222', 0.5), x, 1.05, -(len - 1.2), false));
+  for (const z of [-1.1, -(len - 1.15)]) for (const x of [-0.98, 0.98]) g.add(realWheel(0.36, 0.26, x, z));
   // Hazard lights (double-parked!) and "sorry we missed you" notes that fly off.
   const hz = [-0.92, 0.92].map((x) => box(0.12, 0.1, 0.04, std('#f90', 0.4, { emissive: '#ffa000', emissiveIntensity: 1 }), x, 1.3, 0.02, false));
   g.add(...hz);
@@ -284,21 +328,21 @@ function makeSurface(kind: KindId, len: number): THREE.Object3D | null {
   switch (kind) {
     case 'bus': {
       const t = once('bus', () => tex.sign(['ROUTE 12', 'Not in service · ever'], '#f2b632', '#1a2230', 512, 160));
-      g.add(box(2.1, 2.4, len, P.busBody, 0, 0.5 + 1.2, -len / 2));
+      g.add(rbox(2.1, 2.4, len, 0.22, P.busBody, 0, 0.5 + 1.2, -len / 2));
       g.add(box(2.12, 0.18, len, P.busStripe, 0, 1.3, -len / 2, false));
       for (let z = 1.2; z < len - 1; z += 1.6) for (const x of [-1.06, 1.06]) g.add(box(0.02, 0.8, 1.3, M.glass, x, 2.1, -z, false));
       g.add(box(1.8, 0.9, 0.02, M.glass, 0, 2.0, 0.01, false));
       const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.5), std('#fff', 0.6, { map: t }));
       sign.position.set(0, 2.65, 0.02);
       g.add(sign);
-      for (const z of [-1.8, -(len - 1.8)]) for (const x of [-1.0, 1.0]) g.add(wheel(0.5, 0.3, x, z));
+      for (const z of [-1.8, -(len - 1.8)]) for (const x of [-1.0, 1.0]) g.add(realWheel(0.5, 0.3, x, z));
       return g;
     }
     case 'truck': {
       const t = once('truck', () => tex.sign(['MOVING DAY', 'we lift · you sweat'], '#eeeeea', '#2f6fb0', 512, 256));
       g.add(box(2.1, 2.3, len - 1.8, [P.truckBox, P.truckBox, P.truckBox, P.truckBox, std('#fff', 0.6, { map: t }), P.truckBox], 0, 0.6 + 1.15, -(len - 1.8) / 2));
-      g.add(box(2.0, 1.7, 1.8, P.truckCab, 0, 0.5 + 0.85, -(len - 0.9)));
-      for (const z of [-1.0, -(len - 2.5), -(len - 0.6)]) for (const x of [-0.98, 0.98]) g.add(wheel(0.45, 0.28, x, z));
+      g.add(rbox(2.0, 1.7, 1.8, 0.25, P.truckCab, 0, 0.5 + 0.85, -(len - 0.9)));
+      for (const z of [-1.0, -(len - 2.5), -(len - 0.6)]) for (const x of [-0.98, 0.98]) g.add(realWheel(0.45, 0.28, x, z));
       return g;
     }
     case 'ramp':
