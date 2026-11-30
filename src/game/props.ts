@@ -1,0 +1,529 @@
+import * as THREE from 'three';
+import { makeSalesman, tex } from './art';
+import type { KindId, SpecialKind } from './content';
+
+/**
+ * Set-piece meshes. Local origin: lane centre on the floor, the near edge at
+ * z = 0, depth extending toward -z (the direction of travel). Primitives and
+ * generated textures only, as placeholders for CC0 models.
+ */
+
+export const std = (color: THREE.ColorRepresentation, roughness = 0.8, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) =>
+  new THREE.MeshStandardMaterial({ color, roughness, ...extra });
+
+export function box(w: number, h: number, d: number, mat: THREE.Material | THREE.Material[], x = 0, y = h / 2, z = 0, shadow = true): THREE.Mesh {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z);
+  m.castShadow = shadow;
+  m.receiveShadow = true;
+  return m;
+}
+
+function cap(r: number, len: number, mat: THREE.Material): THREE.Mesh {
+  const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 5, 10), mat);
+  m.castShadow = true;
+  return m;
+}
+
+const M = {
+  cardboard: std('#b98a55', 0.9),
+  tape: std('#d8c39a', 0.6),
+  sticky: std('#ffe25a', 0.85),
+  binBlue: std('#2e6fb5', 0.5),
+  binGreen: std('#2f7d46', 0.5),
+  binLid: std('#222', 0.5),
+  vanBody: std('#f3f1ea', 0.25, { metalness: 0.1 }),
+  vanStripe: std('#6b4a2b', 0.4),
+  carBody: std('#c8483a', 0.22, { metalness: 0.35 }),
+  tire: std('#141414', 0.9),
+  glass: std('#1e2a36', 0.1, { metalness: 0.5 }),
+  brake: std('#c21d1d', 0.4, { emissive: '#ff2a2a', emissiveIntensity: 0.6 }),
+  cable: std('#f4f4f4', 0.35),
+  remote: std('#1b1c20', 0.45),
+  buttonR: std('#d33', 0.4),
+  buttonG: std('#3a3', 0.4),
+  buttonGrey: std('#777', 0.5),
+  mug: new THREE.MeshPhysicalMaterial({ color: '#e9e3d6', roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.08 }),
+  coffee: std('#3b2314', 0.15),
+  books: [std('#2c5d8f', 0.7), std('#b03a2e', 0.7), std('#d9a441', 0.7), std('#2f7f5f', 0.7)],
+  pages: std('#f2ead8', 0.9),
+  water: new THREE.MeshPhysicalMaterial({ color: '#bfe8ff', roughness: 0.05, transmission: 0.5, transparent: true, opacity: 0.55, depthWrite: false }),
+  pole: std('#3a7d3a', 0.5),
+  cartBody: std('#f6f6f2', 0.3),
+  cartRoof: std('#1e7f55', 0.5),
+  wood: std('#8a5a2b', 0.7),
+  paper: std('#fafafa', 0.9),
+  gold: std('#ffcc33', 0.25, { metalness: 0.8, emissive: '#ffb000', emissiveIntensity: 0.25 }),
+  ribbon: std('#c0392b', 0.5),
+};
+
+let cache: Record<string, THREE.Texture> = {};
+const once = (k: string, make: () => THREE.Texture) => (cache[k] ??= make());
+
+/** A plain bystander body: legs, torso, head, arms. Faces +z (toward the runner). */
+export function makePerson(o: { top: string; legs: string; skin?: string; hair?: string; hunch?: number }): THREE.Group {
+  const g = new THREE.Group();
+  const top = std(o.top, 0.85);
+  const legs = std(o.legs, 0.75);
+  const skin = std(o.skin ?? '#c99474', 0.6);
+  for (const s of [-1, 1]) {
+    const l = cap(0.08, 0.72, legs);
+    l.position.set(s * 0.11, 0.45, 0);
+    g.add(l);
+    g.add(box(0.13, 0.08, 0.26, std('#2a2a2a', 0.6), s * 0.11, 0.04, 0.05));
+  }
+  const upper = new THREE.Group();
+  upper.position.y = 0.92;
+  upper.rotation.x = o.hunch ?? 0;
+  g.add(upper);
+  const torso = cap(0.22, 0.42, top);
+  torso.scale.set(1, 1, 0.68);
+  torso.position.y = 0.38;
+  upper.add(torso);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 18, 14), skin);
+  head.position.y = 0.95;
+  head.castShadow = true;
+  upper.add(head);
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.145, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), std(o.hair ?? '#2b1d14', 0.6));
+  hair.position.y = 0.97;
+  hair.rotation.x = -0.2;
+  upper.add(hair);
+  g.userData.upper = upper;
+  g.userData.skin = skin;
+  g.userData.top = top;
+  return g;
+}
+
+function arm(mat: THREE.Material, x: number, rotX: number, rotZ = 0): THREE.Mesh {
+  const a = cap(0.06, 0.42, mat);
+  a.geometry.translate(0, -0.25, 0);
+  a.position.set(x, 0.62, 0);
+  a.rotation.set(rotX, 0, rotZ);
+  return a;
+}
+
+export function makeEvangelist(): THREE.Object3D {
+  const p = makePerson({ top: '#7a5233', legs: '#3b3f4a', skin: '#e0b391', hair: '#c9c4b8' });
+  const up = p.userData.upper as THREE.Group;
+  // Sandwich board: "COLD BREW SAVES".
+  const board = once('brew', () => tex.sign(['COLD BREW', 'SAVES', 'ask me how'], '#f4ead2', '#5a3a1a', 384, 512));
+  const b = box(0.62, 0.82, 0.03, [M.wood, M.wood, M.wood, M.wood, std('#fff', 0.8, { map: board }), M.wood], 0, 0.15, 0.2);
+  up.add(b);
+  const raised = arm(p.userData.top, 0.27, -2.6, -0.2);
+  up.add(raised, arm(p.userData.top, -0.27, -1.2));
+  // Raised pamphlet + iced coffee.
+  const pam = box(0.2, 0.28, 0.02, std('#9fd7ff', 0.6), 0.32, 1.18, 0.12, false);
+  up.add(pam);
+  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.16, 12), std('#3b2314', 0.2, { transparent: true, opacity: 0.85 }));
+  cup.position.set(-0.3, 0.3, 0.38);
+  up.add(cup);
+  p.userData.wave = raised;
+  return p;
+}
+
+export function makeZombie(): THREE.Object3D {
+  const p = makePerson({ top: '#5b6b7a', legs: '#2c3440', skin: '#c48a6a', hair: '#1a1a1a', hunch: 0.55 });
+  const up = p.userData.upper as THREE.Group;
+  const sleeve = std('#5b6b7a', 0.85);
+  up.add(arm(sleeve, 0.22, -0.9, 0.25), arm(sleeve, -0.22, -0.9, -0.25));
+  const phone = box(0.16, 0.26, 0.02, std('#111', 0.3, { emissive: '#7fd3ff', emissiveIntensity: 1.3 }), 0, 0.42, 0.48, false);
+  phone.rotation.x = -0.9;
+  up.add(phone);
+  const hood = cap(0.16, 0.05, sleeve);
+  hood.position.set(0, 0.86, -0.08);
+  up.add(hood);
+  return p;
+}
+
+export function makeDog(): THREE.Object3D {
+  const g = new THREE.Group();
+  const fur = std('#c8873f', 0.9);
+  const dark = std('#5a3a1e', 0.9);
+  const body = cap(0.2, 0.5, fur);
+  body.rotation.x = Math.PI / 2;
+  body.position.y = 0.42;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 12), fur);
+  head.position.set(0, 0.6, 0.42);
+  head.castShadow = true;
+  const snout = box(0.14, 0.1, 0.16, dark, 0, 0.56, 0.58, false);
+  const ears = [-1, 1].map((s) => {
+    const e = box(0.06, 0.16, 0.08, dark, s * 0.12, 0.7, 0.4, false);
+    e.rotation.z = s * 0.4;
+    return e;
+  });
+  const legs = [-0.12, 0.12].flatMap((x) =>
+    [-0.25, 0.25].map((z) => {
+      const l = cap(0.05, 0.22, fur);
+      l.position.set(x, 0.17, z);
+      return l;
+    }),
+  );
+  const tail = cap(0.035, 0.24, fur);
+  tail.position.set(0, 0.56, -0.42);
+  tail.rotation.x = -0.8;
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.025, 6, 16), std('#d0312d', 0.5));
+  collar.position.set(0, 0.55, 0.32);
+  g.add(body, head, snout, ...ears, ...legs, tail, collar);
+  g.userData.tail = tail;
+  g.userData.legs = legs;
+  return g;
+}
+
+function makeSprinkler(): THREE.Object3D {
+  const g = new THREE.Group();
+  // A kids' lawn sprinkler arch: you duck under the water.
+  for (const s of [-1, 1]) g.add(box(0.07, 1.0, 0.07, M.pole, s * 1.0, 0.5, -0.3));
+  const arcs: THREE.Mesh[] = [];
+  for (let i = 0; i < 3; i++) {
+    const pts = Array.from({ length: 9 }, (_, k) => {
+      const x = -1 + (k / 8) * 2;
+      return new THREE.Vector3(x, 1.0 + (0.95 - 0.2 * i) * (1 - x * x), -0.3 + (i - 1) * 0.14);
+    });
+    const a = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.05 + i * 0.01, 6), M.water);
+    arcs.push(a);
+    g.add(a);
+  }
+  g.userData.arcs = arcs;
+  return g;
+}
+
+function makeCar(len: number): THREE.Object3D {
+  const g = new THREE.Group();
+  g.add(box(1.8, 0.7, len, M.carBody, 0, 0.62, -len / 2));
+  const cabin = box(1.6, 0.5, len * 0.5, M.glass, 0, 1.2, -len * 0.55);
+  g.add(cabin);
+  g.add(box(1.62, 0.06, len * 0.5, M.carBody, 0, 1.47, -len * 0.55, false));
+  for (const z of [-0.8, -(len - 0.8)]) {
+    for (const x of [-0.85, 0.85]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.22, 16), M.tire);
+      w.rotation.z = Math.PI / 2;
+      w.position.set(x, 0.3, z);
+      g.add(w);
+    }
+  }
+  for (const x of [-0.7, 0.7]) g.add(box(0.2, 0.12, 0.04, M.brake, x, 0.75, 0.01, false));
+  return g;
+}
+
+function makeVan(len: number): THREE.Object3D {
+  const g = new THREE.Group();
+  const logo = once('van', () => tex.sign(['PARCELZ', 'we tried!'], '#f3f1ea', '#6b4a2b', 512, 256));
+  g.add(box(2.0, 1.15, len - 1.2, M.vanBody, 0, 0.3 + 0.575, -(len - 1.2) / 2));
+  g.add(box(1.95, 0.9, 1.3, M.vanBody, 0, 0.3 + 0.45, -(len - 0.65)));
+  g.add(box(1.8, 0.45, 0.05, M.glass, 0, 1.0, -len - 0.01, false));
+  g.add(box(2.02, 0.16, len - 1.3, M.vanStripe, 0, 0.75, -(len - 1.2) / 2, false));
+  const l = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.85), std('#fff', 0.5, { map: logo }));
+  l.position.set(0, 0.95, 0.011);
+  g.add(l);
+  for (const x of [-0.85, 0.85]) g.add(box(0.16, 0.22, 0.04, M.brake, x, 0.65, 0.02, false));
+  for (const z of [-1.1, -(len - 1.1)]) {
+    for (const x of [-0.95, 0.95]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.24, 18), M.tire);
+      w.rotation.z = Math.PI / 2;
+      w.position.set(x, 0.32, z);
+      g.add(w);
+    }
+  }
+  // Hazard lights (double-parked!) and "sorry we missed you" notes that fly off.
+  const hz = [-0.92, 0.92].map((x) => box(0.12, 0.1, 0.04, std('#f90', 0.4, { emissive: '#ffa000', emissiveIntensity: 1 }), x, 1.3, 0.02, false));
+  g.add(...hz);
+  g.userData.hazards = hz;
+  const noteTex = once('note-small', () => tex.sign(['Sorry we', 'missed you'], '#ffe25a', '#3a3320', 256, 256));
+  const notes: THREE.Mesh[] = [];
+  for (let i = 0; i < 6; i++) {
+    const n = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.4), std('#fff', 0.9, { map: noteTex, side: THREE.DoubleSide }));
+    n.position.set(-0.8 + (i % 3) * 0.8, 1.48, -0.5 - Math.floor(i / 3) * 2.5);
+    n.rotation.x = -Math.PI / 2;
+    n.userData.home = n.position.clone();
+    n.userData.seed = i * 1.7;
+    notes.push(n);
+    g.add(n);
+  }
+  g.userData.notes = notes;
+  return g;
+}
+
+let popupTexs: THREE.Texture[] = [];
+
+export function makeObstacle(kind: KindId, len: number): THREE.Object3D {
+  const g = new THREE.Group();
+  switch (kind) {
+    case 'van':
+      g.add(makeVan(len));
+      break;
+    case 'car':
+      g.add(makeCar(len));
+      break;
+    case 'boxes': {
+      const sizes: [number, number, number, number, number][] = [
+        [0.9, 0.5, 0.8, -0.4, 0],
+        [0.8, 0.5, 0.8, 0.45, -0.1],
+        [0.6, 0.25, 0.55, 0.0, 0.5],
+      ];
+      for (const [w, h, d, x, y] of sizes) {
+        const b = box(w, h, d, M.cardboard, x, y + h / 2, -0.55);
+        b.add(box(w + 0.01, 0.06, d * 0.25, M.tape, 0, h / 2 - 0.02, 0, false));
+        g.add(b);
+      }
+      g.add(box(0.28, 0.28, 0.01, M.sticky, -0.4, 0.3, -0.14, false));
+      break;
+    }
+    case 'brochure': {
+      const t = once('brochure', () => tex.sign(['GUTTERS!', 'SOLAR! KNIVES!'], '#e9f2ff', '#1d4f91', 256, 256));
+      const b = box(1.5, 0.5, 0.6, [M.paper, M.paper, std('#fff', 0.8, { map: t }), M.paper, std('#fff', 0.8, { map: t }), M.paper], 0, 0.25, -0.35);
+      b.rotation.y = 0.12;
+      g.add(b);
+      break;
+    }
+    case 'bins':
+      for (const [x, mat] of [[-0.45, M.binBlue], [0.45, M.binGreen]] as const) {
+        g.add(box(0.7, 0.85, 0.75, mat, x, 0.425, -0.45), box(0.76, 0.1, 0.82, M.binLid, x, 0.9, -0.45));
+      }
+      break;
+    case 'note': {
+      const t = once('note', () => tex.sign(['Sorry we', 'missed you!', 'we left it… somewhere'], '#ffe25a', '#3a3320', 512, 512));
+      const n = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.6), std('#fff', 0.9, { map: t, side: THREE.DoubleSide }));
+      n.position.y = 1.15 + 0.85;
+      n.castShadow = true;
+      n.userData.flutter = true;
+      g.add(n);
+      break;
+    }
+    case 'salesman': {
+      const s = makeSalesman();
+      s.position.z = -0.4;
+      g.add(s);
+      break;
+    }
+    case 'evangelist': {
+      const e = makeEvangelist();
+      e.position.z = -0.4;
+      g.add(e);
+      g.userData.person = e;
+      break;
+    }
+    case 'zombie': {
+      const z = makeZombie();
+      z.position.z = -0.35;
+      g.add(z);
+      g.userData.person = z;
+      break;
+    }
+    case 'dog': {
+      const d = makeDog();
+      d.position.z = -0.45;
+      g.add(d);
+      g.userData.dog = d;
+      break;
+    }
+    case 'sprinkler':
+      g.add(makeSprinkler());
+      break;
+    case 'cable': {
+      const pts = [-1.1, -0.5, 0, 0.5, 1.1].map((x, i) => new THREE.Vector3(x, 0.28 + (i % 2 ? 0.04 : -0.02), -0.25 + (i % 2 ? 0.08 : -0.05)));
+      const t = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.17, 10), M.cable);
+      t.castShadow = true;
+      g.add(t);
+      break;
+    }
+    case 'popup':
+    case 'subtitle':
+    case 'loadbar':
+    case 'trailer': {
+      if (!popupTexs.length) {
+        popupTexs = [
+          tex.sign(['YOU WON!!', 'a free phone*', '*not really'], '#ff3d7f', '#fff', 512, 384, true),
+          tex.sign(['HOT SINGLE', 'SOCKS NEAR YOU', 'click here'], '#4a2cff', '#ffe25a', 512, 384, true),
+          tex.sign(['ALLOW', 'COOKIES?', 'all of them'], '#11a36b', '#fff', 512, 384, true),
+          tex.sign(['DOCTORS HATE', 'THIS RUG', 'one weird trick'], '#ff8a00', '#1a1a1a', 512, 384, true),
+        ];
+      }
+      const glow = (t: THREE.Texture) => std('#fff', 0.4, { map: t, emissive: '#ffffff', emissiveMap: t, emissiveIntensity: 0.8 });
+      const edge = std('#ddd');
+      if (kind === 'popup') {
+        const t = popupTexs[(Math.random() * popupTexs.length) | 0];
+        const p = box(1.95, 1.4, 0.08, [edge, edge, edge, edge, glow(t), edge], 0, 1.84, -0.15);
+        p.userData.bob = 1.84;
+        g.add(p);
+      } else if (kind === 'subtitle') {
+        const t = once('sub', () => tex.sign(['[DRAMATIC MUSIC]'], '#000000', '#ffffff', 512, 96));
+        const p = box(2.0, 0.5, 0.06, [edge, edge, edge, edge, glow(t), edge], 0, 1.35, -0.15);
+        p.userData.bob = 1.35;
+        g.add(p);
+      } else if (kind === 'loadbar') {
+        const t = once('load', () => tex.sign(['BUFFERING 99%'], '#1a3a8a', '#9fd3ff', 512, 96));
+        g.add(box(2.0, 0.5, 0.1, [edge, edge, edge, edge, glow(t), edge], 0, 0.27, -0.2));
+      } else {
+        const t = once('trailer', () => tex.sign(['IN A WORLD…', 'COMING SOON', 'to every screen'], '#120a1e', '#ffd23f', 384, 512));
+        const p = box(1.8, 2.5, 0.12, [edge, edge, edge, edge, glow(t), edge], 0, 1.3, -0.2);
+        g.add(p);
+      }
+      break;
+    }
+    case 'remote': {
+      g.add(box(1.5, 0.65, len, M.remote, 0, 0.325, -len / 2));
+      const btn = (x: number, z: number, mat: THREE.Material, rad = 0.1) => {
+        const b = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad, 0.06, 14), mat);
+        b.position.set(x, 0.68, z);
+        g.add(b);
+      };
+      btn(-0.45, -0.7, M.buttonR, 0.13);
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) btn(-0.4 + j * 0.4, -2.2 - i * 0.45, M.buttonGrey);
+      btn(0.4, -0.7, M.buttonG, 0.13);
+      break;
+    }
+    case 'mug': {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.15, 3.2, 36), M.mug);
+      m.position.set(0, 1.6, -len / 2);
+      m.castShadow = true;
+      const c = new THREE.Mesh(new THREE.CircleGeometry(1.12, 32), M.coffee);
+      c.rotation.x = -Math.PI / 2;
+      c.position.set(0, 3.05, -len / 2);
+      const h = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.2, 12, 24, Math.PI * 1.2), M.mug);
+      h.position.set(1.15, 1.7, -len / 2);
+      h.rotation.z = -Math.PI * 0.6;
+      g.add(m, c, h);
+      break;
+    }
+    case 'book':
+    case 'bookstack': {
+      const n = kind === 'book' ? 1 : 2;
+      for (let i = 0; i < n; i++) {
+        const cover = M.books[(i * 3 + ((Math.random() * 4) | 0)) % 4];
+        const y0 = i * 0.72;
+        const w = 1.9 - i * 0.15;
+        g.add(box(w, 0.08, len, cover, i * 0.05, y0 + 0.66, -len / 2), box(w - 0.05, 0.56, len - 0.06, M.pages, i * 0.05, y0 + 0.34, -len / 2), box(w, 0.08, len, cover, i * 0.05, y0 + 0.04, -len / 2));
+      }
+      break;
+    }
+  }
+  return g;
+}
+
+// ---------- rare collectibles ----------
+
+export function makeSpecial(kind: SpecialKind): THREE.Object3D {
+  const g = new THREE.Group();
+  if (kind === 'parcel') {
+    g.add(box(0.6, 0.45, 0.6, M.gold, 0, 0, 0));
+    g.add(box(0.62, 0.47, 0.12, M.ribbon, 0, 0, 0, false), box(0.12, 0.47, 0.62, M.ribbon, 0, 0, 0, false));
+    const bow = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.035, 6, 12), M.ribbon);
+    bow.position.y = 0.27;
+    g.add(bow);
+  } else {
+    const stripes = once('sock', () => {
+      const c = document.createElement('canvas');
+      c.width = 32;
+      c.height = 128;
+      const x = c.getContext('2d')!;
+      for (let i = 0; i < 8; i++) {
+        x.fillStyle = ['#ff5a5f', '#ffd23f', '#3db6e8', '#ffffff'][i % 4];
+        x.fillRect(0, i * 16, 32, 16);
+      }
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    });
+    const mat = std('#fff', 0.9, { map: stripes, emissive: '#ffffff', emissiveMap: stripes, emissiveIntensity: 0.25 });
+    const leg = cap(0.16, 0.55, mat);
+    leg.position.y = 0.15;
+    const foot = cap(0.15, 0.3, mat);
+    foot.rotation.x = Math.PI / 2;
+    foot.position.set(0, -0.28, 0.17);
+    g.add(leg, foot);
+  }
+  const halo = new THREE.Mesh(
+    new THREE.RingGeometry(0.55, 0.7, 32),
+    new THREE.MeshBasicMaterial({ color: '#fff3a8', transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+  );
+  halo.userData.halo = true;
+  g.add(halo);
+  return g;
+}
+
+// ---------- bosses ----------
+
+export function makeGolfCart(): THREE.Group {
+  const g = new THREE.Group();
+  const L = 2.6;
+  // Origin at the cart's rear (the end facing the runner), extends to -z.
+  g.add(box(1.4, 0.5, L, M.cartBody, 0, 0.45, -L / 2));
+  for (const z of [-0.4, -L + 0.4]) for (const x of [-0.65, 0.65]) {
+    const w = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.16, 14), M.tire);
+    w.rotation.z = Math.PI / 2;
+    w.position.set(x, 0.22, z);
+    g.add(w);
+  }
+  for (const z of [-0.25, -L + 0.25]) for (const x of [-0.62, 0.62]) g.add(box(0.05, 1.3, 0.05, M.binLid, x, 1.35, z, false));
+  g.add(box(1.5, 0.08, L + 0.1, M.cartRoof, 0, 2.02, -L / 2));
+  const banner = once('pitch', () => tex.sign(['LIMITED TIME!', 'Gutters · Solar · Knives'], '#ffd23f', '#1a2230', 512, 160));
+  const b = new THREE.Mesh(new THREE.PlaneGeometry(1.45, 0.42), std('#fff', 0.7, { map: banner, side: THREE.DoubleSide }));
+  b.position.set(0, 1.8, 0.03);
+  g.add(b);
+  // The salesman on the rear-facing seat, clipboard held out to you.
+  const s = makeSalesman();
+  s.scale.setScalar(0.8);
+  s.position.set(0, 0.35, -0.75);
+  g.add(s);
+  const board = box(0.9, 0.06, 0.7, M.wood, 0, 0.95, 0.15);
+  const sheet = box(0.75, 0.01, 0.55, M.paper, 0, 0.99, 0.15, false);
+  g.add(board, sheet);
+  g.userData.salesman = s;
+  g.userData.board = board;
+  return g;
+}
+
+export class TvScreen {
+  readonly canvas = document.createElement('canvas');
+  readonly texture: THREE.CanvasTexture;
+  private text = '';
+  constructor() {
+    this.canvas.width = 1024;
+    this.canvas.height = 576;
+    this.texture = new THREE.CanvasTexture(this.canvas);
+    this.texture.colorSpace = THREE.SRGBColorSpace;
+    this.draw('ARE YOU STILL WATCHING?', 0, 3, 3);
+  }
+  draw(text: string, glitch: number, hp: number, max: number) {
+    const key = `${text}|${glitch > 0.3}|${hp}`;
+    if (key === this.text) return;
+    this.text = key;
+    const g = this.canvas.getContext('2d')!;
+    const skip = text.startsWith('SKIP');
+    g.fillStyle = text ? (skip ? '#0b2a12' : '#0d1a3a') : '#050506';
+    g.fillRect(0, 0, 1024, 576);
+    this.texture.needsUpdate = true;
+    if (!text) return;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = skip ? '#7dffa0' : '#9fd3ff';
+    g.font = `900 ${skip ? 130 : 80}px "Segoe UI", system-ui, sans-serif`;
+    g.fillText(text, 512, 260, 960);
+    // Remaining "episodes" (boss health).
+    for (let i = 0; i < max; i++) {
+      g.fillStyle = i < hp ? '#ff3d7f' : '#2a2f40';
+      g.fillRect(352 + i * 110, 470, 90, 26);
+    }
+    if (glitch > 0.3) {
+      for (let i = 0; i < 18; i++) {
+        g.fillStyle = ['#ff3d7f', '#3df5ff', '#ffffff'][i % 3];
+        g.fillRect(0, Math.random() * 576, 1024, 6 + Math.random() * 20);
+      }
+    }
+    this.texture.needsUpdate = true;
+  }
+}
+
+export function makeBossTv(screen: TvScreen): THREE.Group {
+  const g = new THREE.Group();
+  g.add(box(40, 23, 1.2, std('#0a0a0c', 0.3), 0, 26, 0));
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(38, 21), std('#fff', 0.2, { map: screen.texture, emissive: '#ffffff', emissiveMap: screen.texture, emissiveIntensity: 1 }));
+  scr.position.set(0, 26, 0.65);
+  g.add(scr);
+  g.add(box(12, 1.2, 8, std('#222', 0.4), 0, 0.6, 0), box(2, 14, 1.5, std('#222', 0.4), 0, 7.5, -0.5));
+  const light = new THREE.PointLight('#6fb6ff', 2500, 120, 1.4);
+  light.position.set(0, 20, 12);
+  g.add(light);
+  g.userData.light = light;
+  return g;
+}

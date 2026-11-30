@@ -1,11 +1,13 @@
 import type { ActionFrame, GameActionEvent } from '../input/actions';
-import { STAGES, buildTrack, type Lane, type PlacedObstacle, type StageDef, type Track } from './content';
+import { makeBoss, type Boss } from './boss';
+import { LANE_W, STAGES, buildTrack, type Lane, type PlacedObstacle, type StageDef, type Track } from './content';
 
 /** Tuning. Same at both sizes: only the art scales. */
 export const TUNE = {
-  laneW: 2.1,
+  laneW: LANE_W,
   gravity: 32,
   jumpV: 11, // peak ≈ 1.9 m, ≈ 0.69 s in the air
+  stompV: 10,
   fastFallV: -15,
   standH: 1.8,
   crouchH: 0.85,
@@ -28,37 +30,60 @@ export const TUNE = {
   countdown: 3,
   coinBoost: 0.02,
   clearBoost: 0.05,
+  closeCall: 50,
+  poseRange: 18,
+  specialPoints: 500,
 } as const;
 
 export type Phase = 'countdown' | 'running' | 'beam' | 'failed' | 'finished';
 
+export type WordTone = 'good' | 'great' | 'bad' | 'boss';
+
 export type GameEvent =
-  | { type: 'coin'; points: number }
+  | { type: 'coin'; points: number; lane: Lane; z: number; y: number }
   | { type: 'clear'; points: number }
   | { type: 'bonus'; points: number; label: string }
   | { type: 'smash'; points: number; label: string }
+  | { type: 'stomp'; points: number; label: string }
+  | { type: 'pose'; points: number; label: string; id: number }
+  | { type: 'close'; points: number; label: string }
+  | { type: 'special'; points: number; name: string; count: number; total: number; lane: Lane; z: number; y: number }
+  | { type: 'word'; text: string; tone: WordTone }
+  | { type: 'slowmo'; seconds: number; scale: number }
   | { type: 'hit'; label: string; hearts: number }
   | { type: 'jump' }
   | { type: 'land' }
   | { type: 'boostReady' }
   | { type: 'boostStart' }
   | { type: 'boostEnd' }
+  | { type: 'section'; title: string }
+  | { type: 'bossStart'; name: string }
+  | { type: 'bossHit'; hp: number }
+  | { type: 'bossEnd'; won: boolean }
   | { type: 'beam' }
   | { type: 'stage'; index: number; stage: StageDef }
   | { type: 'fail' }
   | { type: 'finish'; score: number };
 
 export interface SimOptions {
-  seed?: number;
   stages?: StageDef[];
   startStage?: number;
 }
 
+type Obs = PlacedObstacle & { contactT?: number; close?: boolean };
+
+const smooth = (t: number) => {
+  const c = Math.max(0, Math.min(1, t));
+  return c * c * (3 - 2 * c);
+};
+
 export class RunnerSim {
   readonly stages: StageDef[];
-  readonly seed: number;
   stageIndex = 0;
   track!: Track;
+  /** Obstacles that move along the track (boss projectiles); not sorted. */
+  dyn: Obs[] = [];
+  boss: Boss | null = null;
   phase: Phase = 'countdown';
   phaseTime = 0;
 
@@ -81,12 +106,21 @@ export class RunnerSim {
   combo = 0;
   bestCombo = 0;
   coins = 0;
+  specials = 0;
+  specialsTotal = 0;
   boost = 0;
   boostT = 0;
   invulnT = 0;
   stumbleT = 0;
   effort = 0;
   time = 0;
+  closeCalls = 0;
+  bossesBeaten = 0;
+  private lastJumpT = -9;
+  private lastDuckT = -9;
+  private leftLane: Lane | null = null;
+  private leftAt = -9;
+  private sectionIdx = 0;
   private lastAbsLane: Lane | null = null;
   private events: GameEvent[] = [];
   /** Recent actions for the dev overlay. */
@@ -94,7 +128,6 @@ export class RunnerSim {
 
   constructor(opts: SimOptions = {}) {
     this.stages = opts.stages ?? STAGES;
-    this.seed = opts.seed ?? 1;
     this.loadStage(opts.startStage ?? 0);
     this.phase = 'countdown';
   }
@@ -122,7 +155,16 @@ export class RunnerSim {
 
   /** Stage progress 0..1. */
   get progress(): number {
-    return Math.min(1, this.d / this.stage.length);
+    return Math.min(1, this.d / this.track.length);
+  }
+
+  /** Music position in beats from the end of the runway. */
+  get beat(): number {
+    return (this.d - this.stage.runway) / this.track.beatLen;
+  }
+
+  get inBoss(): boolean {
+    return this.d >= this.track.bossStart;
   }
 
   drainEvents(): GameEvent[] {
@@ -131,13 +173,26 @@ export class RunnerSim {
     return e;
   }
 
-  private emit(e: GameEvent) {
+  emit(e: GameEvent) {
     this.events.push(e);
+  }
+
+  word(text: string, tone: WordTone = 'good') {
+    this.emit({ type: 'word', text, tone });
+  }
+
+  /** Add points with the multiplier; returns what was added. */
+  award(base: number): number {
+    const p = Math.round(base * this.mult);
+    this.score += p;
+    return p;
   }
 
   private loadStage(i: number) {
     this.stageIndex = i;
-    this.track = buildTrack(this.stages[i], this.seed + i * 101);
+    this.track = buildTrack(this.stages[i]);
+    this.dyn = [];
+    this.boss = null;
     this.d = 0;
     this.lane = 0;
     this.x = 0;
@@ -149,6 +204,9 @@ export class RunnerSim {
     this.hearts = TUNE.hearts;
     this.invulnT = 0;
     this.stumbleT = 0;
+    this.sectionIdx = 0;
+    this.specialsTotal = this.track.specials.length;
+    this.specials = 0;
     this.stageStartScore = this.score;
     this.phaseTime = 0;
     this.emit({ type: 'stage', index: i, stage: this.stages[i] });
@@ -209,12 +267,21 @@ export class RunnerSim {
   }
 
   private applyLane(a: string) {
+    const before = this.lane;
     if (a === 'laneLeft') this.lane = Math.max(-1, this.lane - 1) as Lane;
     else if (a === 'laneRight') this.lane = Math.min(1, this.lane + 1) as Lane;
+    if (this.lane !== before) {
+      this.leftLane = before;
+      this.leftAt = this.time;
+    }
   }
 
   private applyAbsLane(lane: Lane | null) {
-    if (lane !== null && lane !== this.lastAbsLane) this.lane = lane;
+    if (lane !== null && lane !== this.lastAbsLane && lane !== this.lane) {
+      this.leftLane = this.lane;
+      this.leftAt = this.time;
+      this.lane = lane;
+    }
     this.lastAbsLane = lane;
   }
 
@@ -230,10 +297,43 @@ export class RunnerSim {
       this.airT = TUNE.coyote;
       this.duckT = 0;
       this.jumpBufferT = 0;
+      this.lastJumpT = this.time;
       this.emit({ type: 'jump' });
       return true;
     }
     return false;
+  }
+
+  /** Bounce off something you landed on (stomps). */
+  bounce() {
+    this.vy = TUNE.stompV;
+    this.grounded = false;
+    this.airT = TUNE.coyote;
+  }
+
+  /** Arms up: the boss, then a pose set piece ahead, then the boost meter. */
+  private onBoostAction() {
+    if (this.boss?.onBoost(this)) return;
+    let best: Obs | null = null;
+    for (const o of this.track.obstacles) {
+      if (o.z > this.d + TUNE.poseRange) break;
+      if (!o.def.pose || o.posed || o.hit || o.smashed || o.z + o.len < this.d) continue;
+      if (!best) best = o;
+    }
+    if (best) {
+      best.posed = true;
+      const pose = best.def.pose!;
+      const points = this.award(pose.points);
+      this.combo++;
+      this.emit({ type: 'pose', points, label: pose.label, id: best.id });
+      this.word(pose.label, 'great');
+      return;
+    }
+    if (this.boost >= 1 && !this.boosting) {
+      this.boostT = TUNE.boostTime;
+      this.emit({ type: 'boostStart' });
+      this.word('BOOST!', 'great');
+    }
   }
 
   private run(dt: number, frame: ActionFrame) {
@@ -247,18 +347,28 @@ export class RunnerSim {
           if (!this.tryJump()) this.jumpBufferT = TUNE.jumpBuffer;
           break;
         case 'crouch':
+          if (this.duckT <= 0) this.lastDuckT = this.time;
           this.duckT = TUNE.duckMin;
           if (!this.grounded) this.vy = Math.min(this.vy, TUNE.fastFallV);
           break;
         case 'boost':
-          if (this.boost >= 1 && !this.boosting) {
-            this.boostT = TUNE.boostTime;
-            this.emit({ type: 'boostStart' });
-          }
+          this.onBoostAction();
           break;
       }
     }
     this.applyAbsLane(frame.lane);
+
+    // Section banners.
+    const secs = this.track.sections;
+    while (this.sectionIdx < secs.length && this.d >= secs[this.sectionIdx].z) {
+      const t = secs[this.sectionIdx].title;
+      if (t) this.emit({ type: 'section', title: t });
+      this.sectionIdx++;
+    }
+    if (!this.boss && this.stage.boss && this.inBoss) {
+      this.boss = makeBoss(this.stage.boss, this);
+      this.emit({ type: 'bossStart', name: this.boss.name });
+    }
 
     // Speed.
     const s = this.stage;
@@ -271,6 +381,8 @@ export class RunnerSim {
     this.score += this.speed * dt * 0.5 * (1 + this.effort);
 
     this.moveSideways(dt);
+    this.moveObstacles(dt);
+    this.boss?.update(this, dt);
 
     // Duck: held crouch keeps it going.
     if (this.duckT > 0) {
@@ -316,7 +428,7 @@ export class RunnerSim {
       }
     }
 
-    if (this.d >= s.length) {
+    if (this.d >= this.track.length) {
       if (this.stageIndex + 1 < this.stages.length) {
         this.setPhase('beam');
         this.emit({ type: 'beam' });
@@ -327,116 +439,199 @@ export class RunnerSim {
     }
   }
 
-  private lateral(o: { lane: Lane }, half: number): boolean {
-    return Math.abs(this.x - o.lane * TUNE.laneW) < half;
+  /** Entrances (hedge, drift, yard) and boss projectiles. */
+  private moveObstacles(dt: number) {
+    for (const o of this.track.obstacles) {
+      if (o.z > this.d + 60) break;
+      const enter = o.def.enter;
+      if (!enter || o.smashed || o.posed) continue;
+      const g = o.z - this.d;
+      const home = o.lane * TUNE.laneW;
+      if (enter === 'hedge') {
+        const side = o.lane === 0 ? 1 : Math.sign(o.lane);
+        o.x = home + side * (1 - smooth((40 - g) / 14)) * 6.5;
+      } else if (enter === 'drift') {
+        o.x = o.from * TUNE.laneW + (home - o.from * TUNE.laneW) * smooth((36 - g) / 16);
+      } else {
+        const side = o.from < 0 ? -1 : o.from > 0 ? 1 : -1;
+        o.x = side * 9 + (home - side * 9) * smooth((34 - g) / 14);
+      }
+    }
+    for (const o of this.dyn) o.z += o.vz * dt;
+    this.dyn = this.dyn.filter((o) => o.z + o.len > this.d - 15);
+  }
+
+  private lateral(x: number, half: number): boolean {
+    return Math.abs(this.x - x) < half;
   }
 
   private overlapsZ(o: PlacedObstacle, d = this.d): boolean {
-    return d + TUNE.halfDepth > o.z && d - TUNE.halfDepth < o.z + o.def.len;
+    return d + TUNE.halfDepth > o.z && d - TUNE.halfDepth < o.z + o.len;
   }
 
   /** Highest ride-able top the runner is over and was above (feet within 0.35 m). */
   private supportUnder(prevY: number): number {
-    let h = 0;
+    let h = this.boss?.supportAt?.(this, prevY) ?? 0;
     for (const o of this.track.obstacles) {
       if (o.z > this.d + 2) break;
-      if (!o.def.ride || o.smashed || !this.overlapsZ(o) || !this.lateral(o, TUNE.hitHalfWidth)) continue;
+      if (!o.def.ride || o.smashed || !this.overlapsZ(o) || !this.lateral(o.x, TUNE.hitHalfWidth)) continue;
       const top = o.def.top ?? 0;
       if (prevY >= top - 0.35) h = Math.max(h, top);
     }
     return h;
   }
 
-  private addBoost(amount: number) {
+  addBoost(amount: number) {
     if (this.boosting) return;
     const was = this.boost;
     this.boost = Math.min(1, this.boost + amount);
     if (was < 1 && this.boost >= 1) this.emit({ type: 'boostReady' });
   }
 
+  private bumpCombo() {
+    this.combo++;
+    this.bestCombo = Math.max(this.bestCombo, this.combo);
+    if (this.combo % 25 === 0) this.word(`COMBO ${this.combo}!`, 'great');
+  }
+
   private collide(prevD: number) {
     const h = this.crouching ? TUNE.crouchH : TUNE.standH;
-    for (const o of this.track.obstacles) {
-      if (o.z > this.d + 2) break;
-      const end = o.z + o.def.len;
-      if (o.hit || o.smashed) continue;
-      // Passed it cleanly?
+    const check = (o: Obs) => {
+      if (o.hit || o.smashed || o.posed) return;
+      const end = o.z + o.len;
+      // Passed it?
       if (!o.cleared && prevD - TUNE.halfDepth < end && this.d - TUNE.halfDepth >= end) {
-        if ((o as PlacedObstacle & { near?: boolean }).near) {
-          o.cleared = true;
-          this.combo++;
-          this.bestCombo = Math.max(this.bestCombo, this.combo);
-          const points = Math.round(25 * this.mult);
-          this.score += points;
+        o.cleared = true;
+        if (o.near) {
+          this.bumpCombo();
+          const points = this.award(25);
           this.addBoost(TUNE.clearBoost);
           this.emit({ type: 'clear', points });
+          if (o.ridden && o.def.slowmo) {
+            this.emit({ type: 'slowmo', seconds: 0.55, scale: 0.3 });
+            this.word('SMOOTH!', 'great');
+          } else if (o.close) {
+            this.closeCalls++;
+            const p = this.award(TUNE.closeCall);
+            this.emit({ type: 'close', points: p, label: o.def.type === 'high' ? 'LIMBO!' : 'JUST IN TIME!' });
+            this.word(o.def.type === 'high' ? 'LIMBO!' : 'JUST IN TIME!', 'great');
+          } else if (o.def.clearWord && Math.random() < 0.5) this.word(o.def.clearWord);
+        } else if (o.def.type !== 'low' && this.leftLane === o.lane && this.time - this.leftAt < 0.6 && Math.abs(o.x - o.lane * TUNE.laneW) < 0.5) {
+          // Stepped out of its lane at the last moment.
+          this.closeCalls++;
+          this.bumpCombo();
+          const p = this.award(TUNE.closeCall);
+          this.emit({ type: 'close', points: p, label: 'CLOSE CALL' });
+          this.word('CLOSE CALL!', 'great');
         }
-        continue;
+        return;
       }
-      if (!this.overlapsZ(o) || !this.lateral(o, TUNE.hitHalfWidth)) continue;
+      if (!this.overlapsZ(o) || !this.lateral(o.x, TUNE.hitHalfWidth)) return;
       const d = o.def;
       let hit = false;
-      if (d.type === 'low') hit = this.y < (d.top ?? 0) - 0.05;
+      if (d.type === 'low') hit = this.y < (d.top ?? 0) - 0.05 && !(d.ride && this.y >= (d.top ?? 0) - 0.35);
       else if (d.type === 'high') hit = this.y + h > (d.bottom ?? 0);
       else {
         const top = d.top ?? 99;
+        if (d.stomp && this.y >= top - 0.45) {
+          o.smashed = true;
+          this.bounce();
+          this.bumpCombo();
+          const points = this.award(d.stomp.points);
+          this.emit({ type: 'stomp', points, label: d.stomp.label });
+          this.word(d.stomp.label, 'great');
+          return;
+        }
         if (d.ride && this.y >= top - 0.35) {
           if (!o.ridden) {
             o.ridden = true;
-            const points = Math.round((d.bonus ?? 0) * this.mult);
-            this.score += points;
-            this.addBoost(TUNE.clearBoost * 2);
-            this.emit({ type: 'bonus', points, label: d.bonusLabel ?? 'BONUS' });
+            if (d.bonus) {
+              const points = this.award(d.bonus);
+              this.addBoost(TUNE.clearBoost * 2);
+              this.emit({ type: 'bonus', points, label: d.bonusLabel ?? 'BONUS' });
+              if ((d.bonus ?? 0) >= 100) this.word(d.bonusLabel ?? 'NICE', 'great');
+            }
           }
         } else hit = this.y < top - 0.05;
       }
+      if (d.ride && !o.ridden && d.type === 'low' && this.y >= (d.top ?? 0) - 0.35) {
+        o.ridden = true;
+        if (d.bonus) this.emit({ type: 'bonus', points: this.award(d.bonus), label: d.bonusLabel ?? 'BONUS' });
+      }
       if (!hit) {
-        (o as PlacedObstacle & { near?: boolean }).near = true;
-        continue;
+        if (!o.near) {
+          o.near = true;
+          // How late was the move? A jump/duck right before contact is a close call.
+          if (d.type === 'low') o.close = this.time - this.lastJumpT < 0.2 && !o.ridden;
+          else if (d.type === 'high') o.close = this.time - this.lastDuckT < 0.22;
+        }
+        return;
       }
       if (this.boosting) {
         o.smashed = true;
-        const points = Math.round(50 * this.mult);
-        this.score += points;
+        const points = this.award(50);
         this.emit({ type: 'smash', points, label: 'SMASH' });
       } else if (this.invulnT <= 0) {
         o.hit = true;
-        this.onHit(d.label);
+        this.hitPlayer(d.label);
       }
+    };
+    for (const o of this.track.obstacles) {
+      if (o.z > this.d + 2) break;
+      check(o);
     }
+    for (const o of this.dyn) check(o);
   }
 
-  private onHit(label: string) {
+  /** Take a hit (also used by bosses). Returns false while invulnerable or boosting. */
+  hitPlayer(label: string): boolean {
+    if (this.invulnT > 0 || this.boosting) return false;
     this.hearts--;
     this.combo = 0;
     this.score = Math.max(this.stageStartScore, this.score - TUNE.hitPenalty);
     this.invulnT = TUNE.invuln;
     this.stumbleT = TUNE.stumble;
     this.duckT = 0;
+    if (this.grounded) {
+      // A little bump up off the ground.
+      this.vy = 5;
+      this.grounded = false;
+    }
     this.emit({ type: 'hit', label, hearts: this.hearts });
     if (this.hearts <= 0) {
       this.setPhase('failed');
       this.emit({ type: 'fail' });
     }
+    return true;
   }
 
   private collect() {
     const h = this.crouching ? TUNE.crouchH : TUNE.standH;
     const half = this.boosting ? TUNE.magnetHalfWidth : TUNE.coinHalfWidth;
+    const reach = (c: { lane: Lane; z: number; y: number; taken: boolean }, magnet: boolean) => {
+      if (c.taken || Math.abs(c.z - this.d) > 0.9 || !this.lateral(c.lane * TUNE.laneW, magnet ? half : TUNE.coinHalfWidth)) return false;
+      const center = 0.7 + c.y;
+      return (magnet && this.boosting) || (center >= this.y - 0.3 && center <= this.y + h + 0.3);
+    };
     for (const c of this.track.coins) {
       if (c.z > this.d + 1) break;
-      if (c.taken || c.z < this.d - 1) continue;
-      if (Math.abs(c.z - this.d) > 0.9 || !this.lateral(c, half)) continue;
-      const center = 0.7 + c.y;
-      if (!this.boosting && (center < this.y - 0.3 || center > this.y + h + 0.3)) continue;
+      if (c.z < this.d - 1 || !reach(c, true)) continue;
       c.taken = true;
       this.coins++;
-      this.combo++;
-      this.bestCombo = Math.max(this.bestCombo, this.combo);
-      const points = Math.round(10 * this.mult);
-      this.score += points;
+      this.bumpCombo();
+      const points = this.award(10);
       this.addBoost(TUNE.coinBoost);
-      this.emit({ type: 'coin', points });
+      this.emit({ type: 'coin', points, lane: c.lane, z: c.z, y: c.y });
+    }
+    for (const c of this.track.specials) {
+      if (c.z > this.d + 1) break;
+      if (c.z < this.d - 1 || !reach(c, false)) continue;
+      c.taken = true;
+      this.specials++;
+      const points = this.award(TUNE.specialPoints);
+      this.addBoost(0.25);
+      this.emit({ type: 'special', points, name: this.stage.specialName, count: this.specials, total: this.specialsTotal, lane: c.lane, z: c.z, y: c.y });
+      this.word(`${this.stage.specialName.toUpperCase()} ${this.specials}/${this.specialsTotal}`, 'great');
     }
   }
 }

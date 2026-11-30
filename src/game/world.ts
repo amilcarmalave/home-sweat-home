@@ -1,179 +1,14 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { makeCap, makeCoin, makeRunner, makeSalesman, tex, type Runner, type RunnerLook } from './art';
-import type { KindId, PlacedCoin, PlacedObstacle, StageDef } from './content';
+import { makeCap, makeCoin, makeRunner, tex, type Runner, type RunnerLook } from './art';
+import { SalesmanBoss, SmartTvBoss } from './boss';
+import type { PlacedCoin, PlacedObstacle, Track } from './content';
+import { box, makeBossTv, makeGolfCart, makeObstacle, makeSpecial, std, TvScreen } from './props';
 import { TUNE, type RunnerSim } from './sim';
 
 const LW = TUNE.laneW;
 const VIEW_AHEAD = 140;
 const VIEW_BEHIND = 12;
-
-const std = (color: THREE.ColorRepresentation, roughness = 0.8, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) =>
-  new THREE.MeshStandardMaterial({ color, roughness, ...extra });
-
-function box(w: number, h: number, d: number, mat: THREE.Material, x = 0, y = h / 2, z = 0, shadow = true): THREE.Mesh {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-  m.position.set(x, y, z);
-  m.castShadow = shadow;
-  m.receiveShadow = true;
-  return m;
-}
-
-// ---------- obstacle meshes (local origin: lane center, near edge at z=0, extends to -len) ----------
-
-const obstacleMats = {
-  cardboard: std('#b98a55', 0.9),
-  tape: std('#d8c39a', 0.6),
-  sticky: std('#ffe25a', 0.85),
-  binBlue: std('#2e6fb5', 0.5),
-  binGreen: std('#2f7d46', 0.5),
-  binLid: std('#222', 0.5),
-  vanBody: std('#f3f1ea', 0.25, { metalness: 0.1 }),
-  vanStripe: std('#6b4a2b', 0.4),
-  tire: std('#141414', 0.9),
-  glass: std('#1e2a36', 0.1, { metalness: 0.5 }),
-  brake: std('#c21d1d', 0.4, { emissive: '#ff2a2a', emissiveIntensity: 0.6 }),
-  cable: std('#f4f4f4', 0.35),
-  plug: std('#d9d9d9', 0.3, { metalness: 0.6 }),
-  remote: std('#1b1c20', 0.45),
-  buttonR: std('#d33', 0.4),
-  buttonG: std('#3a3', 0.4),
-  buttonGrey: std('#777', 0.5),
-  mug: new THREE.MeshPhysicalMaterial({ color: '#e9e3d6', roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.08 }),
-  coffee: std('#3b2314', 0.15),
-  book: [std('#2c5d8f', 0.7), std('#f2ead8', 0.9), std('#b03a2e', 0.7)],
-};
-
-let noteTex: THREE.Texture | null = null;
-let popupTexs: THREE.Texture[] = [];
-let vanLogo: THREE.Texture | null = null;
-
-function makeObstacle(kind: KindId, len: number): THREE.Object3D {
-  const g = new THREE.Group();
-  const M = obstacleMats;
-  switch (kind) {
-    case 'van': {
-      vanLogo ??= tex.sign(['PARCELZ', 'we tried!'], '#f3f1ea', '#6b4a2b', 512, 256);
-      const body = box(2.0, 1.15, len - 1.2, M.vanBody, 0, 0.3 + 0.575, -(len - 1.2) / 2);
-      const cab = box(1.95, 0.9, 1.3, M.vanBody, 0, 0.3 + 0.45, -(len - 0.65));
-      const wind = box(1.8, 0.45, 0.05, M.glass, 0, 1.0, -len - 0.01, false);
-      const stripe = box(2.02, 0.16, len - 1.3, M.vanStripe, 0, 0.75, -(len - 1.2) / 2, false);
-      const logo = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.85), std('#fff', 0.5, { map: vanLogo }));
-      logo.position.set(0, 0.95, 0.011);
-      const lights = [-0.85, 0.85].map((x) => box(0.16, 0.22, 0.04, M.brake, x, 0.65, 0.02, false));
-      g.add(body, cab, wind, stripe, logo, ...lights);
-      for (const z of [-1.1, -(len - 1.1)]) {
-        for (const x of [-0.95, 0.95]) {
-          const w = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.24, 18), M.tire);
-          w.rotation.z = Math.PI / 2;
-          w.position.set(x, 0.32, z);
-          w.castShadow = true;
-          g.add(w);
-        }
-      }
-      break;
-    }
-    case 'boxes': {
-      const sizes: [number, number, number, number, number][] = [
-        [0.9, 0.5, 0.8, -0.4, 0],
-        [0.8, 0.5, 0.8, 0.45, -0.1],
-        [0.6, 0.25, 0.55, 0.0, 0.5],
-      ];
-      for (const [w, h, d, x, y] of sizes) {
-        const b = box(w, h, d, M.cardboard, x, y + h / 2, -0.55);
-        b.add(box(w + 0.01, 0.06, d * 0.25, M.tape, 0, h / 2 - 0.02, 0, false));
-        g.add(b);
-      }
-      const n = box(0.28, 0.28, 0.01, M.sticky, -0.4, 0.3, -0.14, false);
-      g.add(n);
-      break;
-    }
-    case 'bins': {
-      for (const [x, mat] of [[-0.45, M.binBlue], [0.45, M.binGreen]] as const) {
-        const b = box(0.7, 0.85, 0.75, mat, x, 0.425, -0.45);
-        const lid = box(0.76, 0.1, 0.82, M.binLid, x, 0.9, -0.45);
-        g.add(b, lid);
-      }
-      break;
-    }
-    case 'note': {
-      noteTex ??= tex.sign(['Sorry we', 'missed you!', 'we left it… somewhere'], '#ffe25a', '#3a3320', 512, 512);
-      const n = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.6), std('#fff', 0.9, { map: noteTex, side: THREE.DoubleSide }));
-      n.position.y = 1.15 + 0.85;
-      n.castShadow = true;
-      n.userData.flutter = true;
-      g.add(n);
-      break;
-    }
-    case 'salesman': {
-      const s = makeSalesman();
-      s.position.z = -0.4;
-      s.userData.popOut = true;
-      g.add(s);
-      break;
-    }
-    case 'cable': {
-      const pts = [-1.1, -0.5, 0, 0.5, 1.1].map((x, i) => new THREE.Vector3(x, 0.28 + (i % 2 ? 0.04 : -0.02), -0.25 + (i % 2 ? 0.08 : -0.05)));
-      const t = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.17, 10), M.cable);
-      t.castShadow = true;
-      g.add(t);
-      break;
-    }
-    case 'popup': {
-      if (!popupTexs.length) {
-        popupTexs = [
-          tex.sign(['YOU WON!!', 'a free phone*', '*not really'], '#ff3d7f', '#fff', 512, 384, true),
-          tex.sign(['HOT SINGLE', 'SOCKS NEAR YOU', 'click here'], '#4a2cff', '#ffe25a', 512, 384, true),
-          tex.sign(['ALLOW', 'COOKIES?', 'all of them'], '#11a36b', '#fff', 512, 384, true),
-        ];
-      }
-      const t = popupTexs[(Math.random() * popupTexs.length) | 0];
-      const p = new THREE.Mesh(new THREE.BoxGeometry(1.95, 1.4, 0.08), [
-        std('#ddd'), std('#ddd'), std('#ddd'), std('#ddd'),
-        std('#fff', 0.4, { map: t, emissive: '#ffffff', emissiveMap: t, emissiveIntensity: 0.75 }),
-        std('#ddd'),
-      ]);
-      p.position.set(0, 1.1 + 0.7 + 0.04, -0.15);
-      p.castShadow = true;
-      p.userData.bob = true;
-      g.add(p);
-      break;
-    }
-    case 'remote': {
-      const r = box(1.5, 0.65, len, M.remote, 0, 0.325, -len / 2);
-      g.add(r);
-      const btn = (x: number, z: number, mat: THREE.Material, rad = 0.1) => {
-        const b = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad, 0.06, 14), mat);
-        b.position.set(x, 0.68, z);
-        g.add(b);
-      };
-      btn(-0.45, -0.7, M.buttonR, 0.13);
-      for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) btn(-0.4 + j * 0.4, -2.2 - i * 0.45, M.buttonGrey);
-      btn(0.4, -0.7, M.buttonG, 0.13);
-      break;
-    }
-    case 'mug': {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.15, 3.2, 36), M.mug);
-      m.position.set(0, 1.6, -len / 2);
-      m.castShadow = true;
-      const c = new THREE.Mesh(new THREE.CircleGeometry(1.12, 32), M.coffee);
-      c.rotation.x = -Math.PI / 2;
-      c.position.set(0, 3.05, -len / 2);
-      const h = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.2, 12, 24, Math.PI * 1.2), M.mug);
-      h.position.set(1.15, 1.7, -len / 2);
-      h.rotation.z = -Math.PI * 0.6;
-      h.castShadow = true;
-      g.add(m, c, h);
-      break;
-    }
-    case 'book': {
-      const cover = M.book[(Math.random() * 3) | 0];
-      g.add(box(1.9, 0.08, len, cover, 0, 0.66, -len / 2), box(1.85, 0.56, len - 0.06, M.book[1], 0, 0.34, -len / 2), box(1.9, 0.08, len, cover, 0, 0.04, -len / 2));
-      break;
-    }
-  }
-  return g;
-}
 
 // ---------- environments ----------
 
@@ -186,9 +21,9 @@ interface Env {
 
 const HOUSE_COLORS = ['#c9d6df', '#e8d8b8', '#b9cfb0', '#e6c3b3', '#d8d0e6', '#f0e6c8'];
 
-function residentialEnv(stage: StageDef): Env {
+function residentialEnv(track: Track): Env {
   const g = new THREE.Group();
-  const L = stage.length + 260;
+  const L = track.length + 260;
   const road = new THREE.Mesh(new THREE.PlaneGeometry(8.2, L), std('#fff', 0.92, { map: tex.asphalt() }));
   road.rotation.x = -Math.PI / 2;
   road.position.z = -L / 2 + 60;
@@ -288,9 +123,9 @@ function residentialEnv(stage: StageDef): Env {
   };
 }
 
-function livingEnv(stage: StageDef): Env {
+function livingEnv(track: Track): Env {
   const g = new THREE.Group();
-  const L = stage.length + 120;
+  const L = track.length + 200;
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(120, L), new THREE.MeshPhysicalMaterial({ map: tex.floorboards(), roughness: 0.35, clearcoat: 0.6, clearcoatRoughness: 0.25 }));
   floor.material.map!.repeat.set(8, L / 14);
   floor.rotation.x = -Math.PI / 2;
@@ -380,16 +215,8 @@ function livingEnv(stage: StageDef): Env {
     g.add(t);
   }
 
-  // Far wall with the Smart TV (the boss waits here).
-  const endZ = -(stage.length + 40);
-  g.add(box(100, 75, 1, wallMat, 0, 37.5, endZ, false));
-  const tvTex = tex.sign(['ARE YOU STILL', 'WATCHING?', '[ yes ]  [ also yes ]'], '#0d1a3a', '#9fd3ff', 1024, 576);
-  const tv = box(40, 23, 1.2, std('#0a0a0c', 0.3), 0, 26, endZ + 1);
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(38, 21), std('#fff', 0.2, { map: tvTex, emissive: '#ffffff', emissiveMap: tvTex, emissiveIntensity: 1 }));
-  screen.position.set(0, 26, endZ + 1.65);
-  const tvLight = new THREE.PointLight('#6fb6ff', 2500, 120, 1.4);
-  tvLight.position.set(0, 20, endZ + 12);
-  g.add(tv, screen, tvLight);
+  // Far wall: the Smart TV backs up against it.
+  g.add(box(100, 75, 1, wallMat, 0, 37.5, -(track.length + 130), false));
 
   return {
     group: g,
@@ -424,35 +251,92 @@ function makeUfo(): THREE.Group {
   return g;
 }
 
+// ---------- sparkles ----------
+
+class Sparkles {
+  readonly group = new THREE.Group();
+  private pool: { m: THREE.Mesh; v: THREE.Vector3; life: number }[] = [];
+  private geo = new THREE.OctahedronGeometry(0.07, 0);
+
+  constructor(n = 90) {
+    for (let i = 0; i < n; i++) {
+      const m = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: '#fff3a8', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+      m.visible = false;
+      this.group.add(m);
+      this.pool.push({ m, v: new THREE.Vector3(), life: 0 });
+    }
+  }
+
+  burst(at: THREE.Vector3, count: number, color: THREE.ColorRepresentation, speed = 3) {
+    let made = 0;
+    for (const p of this.pool) {
+      if (p.life > 0) continue;
+      p.life = 0.45 + Math.random() * 0.3;
+      p.m.position.copy(at);
+      p.v.set((Math.random() - 0.5) * 2, Math.random() * 1.4 + 0.2, (Math.random() - 0.5) * 2).multiplyScalar(speed);
+      (p.m.material as THREE.MeshBasicMaterial).color.set(color);
+      p.m.visible = true;
+      p.m.scale.setScalar(0.7 + Math.random() * 1.2);
+      if (++made >= count) break;
+    }
+  }
+
+  update(dt: number) {
+    for (const p of this.pool) {
+      if (p.life <= 0) continue;
+      p.life -= dt;
+      p.v.y -= 6 * dt;
+      p.m.position.addScaledVector(p.v, dt);
+      p.m.rotation.x += dt * 8;
+      p.m.rotation.y += dt * 6;
+      (p.m.material as THREE.MeshBasicMaterial).opacity = Math.max(0, Math.min(1, p.life * 2.5));
+      if (p.life <= 0) p.m.visible = false;
+    }
+  }
+}
+
 // ---------- the world ----------
 
 interface Live {
   obj: THREE.Object3D;
-  kind: 'obstacle' | 'coin';
+  kind: 'obstacle' | 'coin' | 'special';
   ref: PlacedObstacle | PlacedCoin;
-  /** Seconds since taken / smashed. */
+  /** Seconds since taken / smashed / posed. */
   goneT: number;
+}
+
+export interface Bubble {
+  id: number;
+  x: number;
+  y: number;
+  text: string;
+  boss?: boolean;
 }
 
 export class World {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(62, 1, 0.1, 400);
+  readonly camera = new THREE.PerspectiveCamera(62, 1, 0.1, 500);
   private sun: THREE.DirectionalLight;
   private hemi: THREE.HemisphereLight;
   private env: Env | null = null;
-  private envStage = -1;
+  private envKey = '';
   private live = new Map<number, Live>();
   private runner: Runner;
   private ufo = makeUfo();
+  private sparkles = new Sparkles();
+  private cart: THREE.Group | null = null;
+  private tv: THREE.Group | null = null;
+  private tvScreen: TvScreen | null = null;
   private shake = 0;
   private time = 0;
   private hitFlash = 0;
   private camPos = new THREE.Vector3();
+  private camLook = new THREE.Vector3();
   private beamT = -1;
   private boostGlow: THREE.Mesh;
-  private camLook = new THREE.Vector3();
   private portrait = false;
+  private kick = 0;
 
   constructor(canvas: HTMLCanvasElement, look: RunnerLook) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -481,7 +365,7 @@ export class World {
     sc.far = 120;
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.03;
-    this.scene.add(this.hemi, this.sun, this.sun.target, this.ufo);
+    this.scene.add(this.hemi, this.sun, this.sun.target, this.ufo, this.sparkles.group);
 
     this.runner = makeRunner(look);
     this.scene.add(this.runner.root);
@@ -508,9 +392,10 @@ export class World {
     this.camera.updateProjectionMatrix();
   }
 
-  /** Rebuild scenery and clear items when the stage changes. */
+  /** Rebuild scenery and clear items when the stage (or its track) changes. */
   private ensureStage(sim: RunnerSim) {
-    if (this.envStage === sim.stageIndex && this.env) return;
+    const key = `${sim.stageIndex}:${sim.track.obstacles[0]?.id ?? 0}`;
+    if (this.envKey === key && this.env) return;
     if (this.env) {
       this.scene.remove(this.env.group);
       this.env.group.traverse((o) => {
@@ -519,119 +404,255 @@ export class World {
     }
     for (const l of this.live.values()) this.scene.remove(l.obj);
     this.live.clear();
+    for (const o of [this.cart, this.tv]) if (o) this.scene.remove(o);
+    this.cart = this.tv = null;
     const s = sim.stage;
-    this.env = s.setting === 'outdoor' ? residentialEnv(s) : livingEnv(s);
-    this.envStage = sim.stageIndex;
+    this.env = s.setting === 'outdoor' ? residentialEnv(sim.track) : livingEnv(sim.track);
+    // The sidewalk route.
+    for (const z of sim.track.zones) {
+      const len = z.to - z.from;
+      const strip = new THREE.Mesh(new THREE.PlaneGeometry(LW - 0.15, len), std('#fff', 0.95, { map: tex.sidewalk() }));
+      (strip.material as THREE.MeshStandardMaterial).map!.repeat.set(1, len / 3);
+      strip.rotation.x = -Math.PI / 2;
+      strip.position.set(z.lane * LW, 0.015, -(z.from + len / 2));
+      strip.receiveShadow = true;
+      this.env.group.add(strip);
+      for (const side of [-1, 1]) this.env.group.add(box(0.12, 0.1, len, std('#b6b1a6'), z.lane * LW + side * (LW / 2 - 0.05), 0.05, -(z.from + len / 2), false));
+    }
+    this.envKey = key;
     this.scene.add(this.env.group);
     this.scene.background = this.env.background;
     this.scene.fog = this.env.fog;
     if (s.setting === 'outdoor') {
-      // Low late-afternoon sun from the left-front.
       this.sun.color.set('#ffe2b8');
       this.sun.intensity = 2.6;
       this.hemi.color.set('#cfe6ff');
       this.hemi.groundColor.set('#6b5a3a');
       this.hemi.intensity = 1.1;
     } else {
-      // Window light from the right, warm and dim.
       this.sun.color.set('#ffd9a0');
       this.sun.intensity = 1.9;
       this.hemi.color.set('#ffdcb0');
       this.hemi.groundColor.set('#3a2618');
       this.hemi.intensity = 0.7;
+      this.tvScreen = new TvScreen();
+      this.tv = makeBossTv(this.tvScreen);
+      this.scene.add(this.tv);
+    }
+    if (s.boss === 'salesman') {
+      this.cart = makeGolfCart();
+      this.cart.visible = false;
+      this.scene.add(this.cart);
     }
     this.ufo.visible = false;
   }
 
   /** Reset per-run visuals (retry / restart). */
   resetStage() {
-    this.envStage = -1;
+    this.envKey = '';
     this.beamT = -1;
   }
 
   onHit() {
-    this.shake = 0.45;
+    this.shake = 0.5;
     this.hitFlash = 1;
+    this.kick = 1;
   }
 
   onBeam() {
     this.beamT = 0;
   }
 
+  /** Sparkle burst at a track position. */
+  sparkle(lane: number, z: number, y: number, big = false) {
+    this.sparkles.burst(new THREE.Vector3(lane * LW, 0.7 + y, -z), big ? 40 : 10, big ? '#ffe680' : '#fff3a8', big ? 5 : 3);
+  }
+
+  stompBurst(sim: RunnerSim) {
+    this.sparkles.burst(new THREE.Vector3(sim.x, sim.y, -sim.d - 0.5), 24, '#ffffff', 4);
+    this.kick = 0.5;
+  }
+
+  private addLive(id: number, obj: THREE.Object3D, kind: Live['kind'], ref: Live['ref']) {
+    this.scene.add(obj);
+    this.live.set(id, { obj, kind, ref, goneT: 0 });
+  }
+
   private syncItems(sim: RunnerSim, dt: number) {
     const d = sim.d;
     const indoor = sim.stage.setting === 'indoor';
+    const consider = (o: PlacedObstacle) => {
+      if (o.z + o.len < d - VIEW_BEHIND || o.z > d + VIEW_AHEAD || this.live.has(o.id)) return;
+      this.addLive(o.id, makeObstacle(o.kind, o.len), 'obstacle', o);
+    };
     for (const o of sim.track.obstacles) {
-      if (o.z + o.def.len < d - VIEW_BEHIND || o.z > d + VIEW_AHEAD) continue;
-      if (!this.live.has(o.id)) {
-        const obj = makeObstacle(o.kind, o.def.len);
-        obj.position.set(o.lane * LW, 0, -o.z);
-        this.scene.add(obj);
-        this.live.set(o.id, { obj, kind: 'obstacle', ref: o, goneT: 0 });
-      }
+      if (o.z > d + VIEW_AHEAD) break;
+      consider(o);
     }
+    for (const o of sim.dyn) consider(o);
     for (const c of sim.track.coins) {
-      if (c.z < d - 3 || c.z > d + VIEW_AHEAD) continue;
-      if (!this.live.has(c.id) && !c.taken) {
-        const obj = indoor ? makeCap() : makeCoin();
-        obj.position.set(c.lane * LW, 0.7 + c.y, -c.z);
-        this.scene.add(obj);
-        this.live.set(c.id, { obj, kind: 'coin', ref: c, goneT: 0 });
-      }
+      if (c.z > d + VIEW_AHEAD) break;
+      if (c.z < d - 3 || c.taken || this.live.has(c.id)) continue;
+      const obj = indoor ? makeCap() : makeCoin();
+      obj.position.set(c.lane * LW, 0.7 + c.y, -c.z);
+      this.addLive(c.id, obj, 'coin', c);
     }
+    for (const c of sim.track.specials) {
+      if (c.z > d + VIEW_AHEAD) break;
+      if (c.z < d - 3 || c.taken || this.live.has(c.id)) continue;
+      const obj = makeSpecial(sim.stage.specialKind);
+      obj.position.set(c.lane * LW, 0.7 + c.y, -c.z);
+      this.addLive(c.id, obj, 'special', c);
+    }
+
+    const t = this.time;
     for (const [id, l] of this.live) {
-      const ref = l.ref;
-      const z = ref.z;
-      const far = z + (l.kind === 'obstacle' ? (ref as PlacedObstacle).def.len : 0) < d - (l.kind === 'coin' ? 3 : VIEW_BEHIND);
-      if (l.kind === 'coin') {
-        const c = ref as PlacedCoin;
-        l.obj.rotation.y = this.time * 3 + c.z * 0.4;
+      let remove = false;
+      if (l.kind !== 'obstacle') {
+        const c = l.ref as PlacedCoin;
+        l.obj.rotation.y = t * (l.kind === 'special' ? 1.6 : 3) + c.z * 0.4;
+        if (l.kind === 'special' && !c.taken) {
+          l.obj.position.y = 0.7 + c.y + Math.sin(t * 3) * 0.12;
+          l.obj.traverse((m) => {
+            if (m.userData.halo) m.scale.setScalar(1 + Math.sin(t * 6) * 0.12);
+          });
+        }
         if (c.taken) {
           l.goneT += dt;
           l.obj.position.y += dt * 6;
           l.obj.position.x += (sim.x - l.obj.position.x) * Math.min(1, dt * 10);
           l.obj.scale.setScalar(Math.max(0.01, 1 - l.goneT * 4));
-          if (l.goneT > 0.25) {
-            this.scene.remove(l.obj);
-            this.live.delete(id);
-          }
-          continue;
+          remove = l.goneT > 0.25;
         }
+        remove ||= c.z < d - 3 && !c.taken;
       } else {
-        const o = ref as PlacedObstacle;
-        l.obj.traverse((m) => {
-          if (m.userData.flutter) m.rotation.x = Math.sin(this.time * 3 + o.z) * 0.12;
-          if (m.userData.bob) m.position.y = 1.84 + Math.sin(this.time * 2.4 + o.z) * 0.06;
-          if (m.userData.popOut) {
-            // Bursts out of the hedge as you approach; fully in lane ≥ 1.5 s before you arrive.
-            const gap = o.z - d;
-            const f = THREE.MathUtils.clamp((40 - gap) / 14, 0, 1);
-            const side = o.lane === 0 ? 1 : Math.sign(o.lane);
-            m.position.x = side * (1 - f) * 6.5;
-          }
-        });
-        if (o.smashed) {
-          l.goneT += dt;
-          l.obj.position.y += dt * (8 - l.goneT * 20);
-          l.obj.position.x += dt * (o.lane >= 0 ? 6 : -6);
-          l.obj.rotation.z += dt * 6;
-          l.obj.rotation.x += dt * 4;
-        } else if (o.hit) {
-          l.goneT += dt;
-          l.obj.rotation.z = Math.sin(l.goneT * 30) * 0.08 * Math.max(0, 1 - l.goneT * 2);
-        }
+        const o = l.ref as PlacedObstacle;
+        l.obj.position.set(o.x, 0, -o.z);
+        this.animateObstacle(l, o, o.z - d, dt);
+        remove = o.z + o.len < d - VIEW_BEHIND || (o.smashed && l.goneT > 2) || (o.vz !== 0 && !sim.dyn.includes(o));
       }
-      if (far || (l.kind === 'obstacle' && (ref as PlacedObstacle).smashed && l.goneT > 1.5)) {
+      if (remove) {
         this.scene.remove(l.obj);
         this.live.delete(id);
       }
     }
   }
 
+  private animateObstacle(l: Live, o: PlacedObstacle, gap: number, dt: number) {
+    const t = this.time;
+    const u = l.obj.userData;
+    l.obj.traverse((m) => {
+      if (m.userData.flutter) m.rotation.x = Math.sin(t * 3 + o.z) * 0.12;
+      if (m.userData.bob) m.position.y = m.userData.bob + Math.sin(t * 2.4 + o.z) * 0.06;
+      if (m.userData.hazards) for (const h of m.userData.hazards as THREE.Mesh[]) h.visible = Math.floor(t * 2.5) % 2 === 0;
+      if (m.userData.notes) {
+        // "Sorry we missed you" notes peel off the roof and flutter away as you come close.
+        const k = THREE.MathUtils.clamp((30 - gap) / 20, 0, 1);
+        for (const n of m.userData.notes as THREE.Mesh[]) {
+          const s = n.userData.seed as number;
+          const home = n.userData.home as THREE.Vector3;
+          n.position.set(home.x + Math.sin(t * 2 + s) * k * 1.5 + k * (s % 2 ? 2.5 : -2.5), home.y + k * (2 + (s % 3)), home.z + k * 3);
+          n.rotation.set(-Math.PI / 2 + k * Math.sin(t * 5 + s) * 1.2, k * t * 2, k * Math.cos(t * 4 + s));
+        }
+      }
+      if (m.userData.arcs) for (const [i, a] of (m.userData.arcs as THREE.Mesh[]).entries()) a.scale.y = 1 + Math.sin(t * 9 + i * 2) * 0.05;
+    });
+    if (u.dog) {
+      const dog = u.dog as THREE.Group;
+      const moving = Math.abs(o.x - o.lane * LW) > 0.05;
+      (dog.userData.tail as THREE.Mesh).rotation.z = Math.sin(t * 22) * 0.6;
+      dog.rotation.y = moving ? Math.sign(o.lane * LW - o.x) * Math.PI * 0.5 : 0;
+      (dog.userData.legs as THREE.Mesh[]).forEach((leg, i) => (leg.rotation.x = moving ? Math.sin(t * 18 + i * Math.PI) * 0.7 : 0));
+      dog.position.y = moving ? Math.abs(Math.sin(t * 18)) * 0.08 : Math.abs(Math.sin(t * 9)) * 0.05;
+    }
+    const person = u.person as THREE.Group | undefined;
+    if (person && o.kind === 'zombie' && !o.smashed) {
+      person.rotation.y = Math.sin(t * 1.3 + o.z) * 0.25;
+      person.position.y = Math.abs(Math.sin(t * 3 + o.z)) * 0.03;
+    }
+    if (o.posed) {
+      // Steps aside, waving.
+      l.goneT += dt;
+      const k = Math.min(1, l.goneT * 2);
+      if (person) {
+        person.position.x = (o.lane >= 0 ? 1 : -1) * k * 1.6;
+        person.rotation.y = (o.lane >= 0 ? 1 : -1) * k * 0.9;
+        const wave = person.userData.wave as THREE.Mesh | undefined;
+        if (wave) wave.rotation.z = -0.2 + Math.sin(t * 12) * 0.4;
+      }
+    } else if (o.smashed) {
+      l.goneT += dt;
+      if (o.kind === 'zombie' && person) {
+        // Stomped: flat on the ground, phone still glowing.
+        person.rotation.x = Math.max(-Math.PI / 2, person.rotation.x - dt * 9);
+      } else {
+        l.obj.position.y = l.goneT * (8 - l.goneT * 10);
+        l.obj.position.x += (o.lane >= 0 ? 1 : -1) * l.goneT * 6;
+        l.obj.rotation.z = l.goneT * 6;
+        l.obj.rotation.x = l.goneT * 4;
+      }
+    } else if (o.hit) {
+      l.goneT += dt;
+      l.obj.rotation.z = Math.sin(l.goneT * 30) * 0.08 * Math.max(0, 1 - l.goneT * 2);
+    }
+  }
+
+  private renderBosses(sim: RunnerSim) {
+    const b = sim.boss;
+    if (this.cart) {
+      const sb = b instanceof SalesmanBoss ? b : null;
+      this.cart.visible = !!sb && sb.gap < 120;
+      if (sb) {
+        this.cart.position.set(sb.x, Math.abs(Math.sin(this.time * 14)) * 0.03, -(sim.d + sb.gap));
+        this.cart.rotation.y = sb.spin;
+        const sales = this.cart.userData.salesman as THREE.Object3D;
+        const pitching = sb.state === 'pitch' || sb.state === 'slow';
+        sales.rotation.z = pitching ? Math.sin(this.time * 10) * 0.08 : 0;
+        (this.cart.userData.board as THREE.Mesh).position.z = pitching ? 0.35 : 0.1;
+      }
+    }
+    if (this.tv && this.tvScreen) {
+      const tb = b instanceof SmartTvBoss ? b : null;
+      const z = tb ? sim.d + tb.gap : sim.track.bossStart + 70;
+      this.tv.position.set(tb ? Math.sin(this.time * 0.7) * 1.5 : 0, 0, -z);
+      this.tv.rotation.z = tb ? tb.glitch * Math.sin(this.time * 60) * 0.03 : 0;
+      this.tvScreen.draw(tb ? tb.screen : 'ARE YOU STILL WATCHING?', tb?.glitch ?? 0, tb?.hp ?? 3, tb?.maxHp ?? 3);
+      (this.tv.userData.light as THREE.PointLight).intensity = tb && !tb.screen ? 0 : 2500;
+    }
+  }
+
+  /** Screen positions (CSS %) for speech bubbles: set pieces ahead and the boss. */
+  bubbles(sim: RunnerSim): Bubble[] {
+    const out: Bubble[] = [];
+    const v = new THREE.Vector3();
+    const push = (id: number, x: number, y: number, z: number, text: string, boss = false) => {
+      v.set(x, y, -z).project(this.camera);
+      if (v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) return;
+      out.push({ id, x: ((v.x + 1) / 2) * 100, y: ((1 - v.y) / 2) * 100, text, boss });
+    };
+    for (const o of sim.track.obstacles) {
+      const gap = o.z - sim.d;
+      if (gap > 34) break;
+      if (gap < 5 || !o.def.bubble || o.hit || o.smashed || o.posed) continue;
+      const lines = o.def.bubble;
+      push(o.id, o.x, o.kind === 'dog' ? 1.3 : 2.6, o.z, lines[o.id % lines.length]);
+    }
+    const b = sim.boss;
+    if (b?.say) {
+      if (b.kind === 'salesman' && this.cart?.visible) push(-1, this.cart.position.x, 2.6, -this.cart.position.z, b.say, true);
+      if (b.kind === 'tv' && this.tv) push(-2, this.tv.position.x, 40, -this.tv.position.z, b.say, true);
+    }
+    return out;
+  }
+
   render(sim: RunnerSim, dt: number, paused: boolean) {
     if (!paused) this.time += dt;
     this.ensureStage(sim);
-    if (!paused) this.syncItems(sim, dt);
+    if (!paused) {
+      this.syncItems(sim, dt);
+      this.sparkles.update(dt);
+    }
+    this.renderBosses(sim);
     const d = sim.d;
 
     // Runner.
@@ -659,8 +680,12 @@ export class World {
       this.ufo.visible = false;
     }
     r.position.set(sim.x, sim.y + lift, -d);
-    r.scale.setScalar(scale);
+    // Squash on a hit (the bump), stretch in the air.
+    if (!paused) this.kick = Math.max(0, this.kick - dt * 3);
+    const air = sim.grounded ? 0 : Math.min(1, Math.abs(sim.vy) / 12);
+    r.scale.set(scale * (1 + this.kick * 0.15 - air * 0.04), scale * (1 - this.kick * 0.18 + air * 0.06), scale);
     r.rotation.y = spin + (sim.x - sim.lane * LW) * 0.12;
+    r.rotation.x = this.kick * 0.25;
     if (!paused) {
       this.runner.animate(dt, {
         speed: sim.phase === 'running' || sim.phase === 'beam' ? sim.speed : 0,
@@ -669,17 +694,16 @@ export class World {
         vy: sim.vy,
       });
     }
-    // Invulnerable blink, boost glow.
     r.visible = !(sim.invulnT > 0 && Math.floor(this.time * 14) % 2 === 0);
     (this.boostGlow.material as THREE.MeshBasicMaterial).opacity = sim.boosting ? 0.1 + 0.05 * Math.sin(this.time * 18) : 0;
     this.boostGlow.position.y = sim.crouching ? 0.5 : 0.95;
 
-    // Camera: behind and above, slight follow on x; wider in portrait.
+    // Camera: behind and above; wider in portrait, while beaming, in boss fights and at speed.
     const beaming = sim.phase === 'beam' ? THREE.MathUtils.smoothstep(this.beamT, 0, 1.2) : 0;
-    const back = (this.portrait ? 7.8 : 6.4) + beaming * 5;
-    const up = (this.portrait ? 3.9 : 3.2) + beaming * 1.5;
-    const target = new THREE.Vector3(sim.x * 0.55, up + sim.y * 0.45, -d + back);
-    if (sim.phase === 'beam') target.y += lift * 0.5;
+    const bossBack = sim.boss && !sim.boss.done ? 1.2 : 0;
+    const back = (this.portrait ? 7.8 : 6.4) + beaming * 5 + bossBack;
+    const up = (this.portrait ? 3.9 : 3.2) + beaming * 1.5 + bossBack * 0.4;
+    const target = new THREE.Vector3(sim.x * 0.55, up + sim.y * 0.45 + lift * 0.5, -d + back);
     const look = new THREE.Vector3(sim.x * 0.65, 1.3 + sim.y * 0.35 + lift * 0.5, -d - 9);
     if (this.camPos.lengthSq() === 0 || Math.abs(this.camPos.z - target.z) > 30) {
       this.camPos.copy(target);
@@ -691,14 +715,14 @@ export class World {
     this.camera.position.copy(this.camPos);
     if (this.shake > 0 && !paused) {
       this.shake = Math.max(0, this.shake - dt);
-      const a = this.shake * 0.5;
+      const a = this.shake * 0.7;
       this.camera.position.x += (Math.random() - 0.5) * a;
       this.camera.position.y += (Math.random() - 0.5) * a;
     }
     this.camera.lookAt(this.camLook);
-    const fovBoost = sim.boosting ? 8 : 0;
     const baseFov = this.portrait ? 78 : 62;
-    const want = baseFov + fovBoost + sim.effort * 4;
+    const speedOver = Math.max(0, sim.speed / sim.stage.baseSpeed - 1);
+    const want = baseFov + (sim.boosting ? 12 : 0) + Math.min(10, speedOver * 14);
     if (Math.abs(this.camera.fov - want) > 0.05) {
       this.camera.fov += (want - this.camera.fov) * Math.min(1, dt * 4);
       this.camera.updateProjectionMatrix();
@@ -708,7 +732,7 @@ export class World {
     const indoor = sim.stage.setting === 'indoor';
     this.sun.position.set(sim.x + (indoor ? 30 : -25), indoor ? 45 : 32, -d - 10 + (indoor ? 10 : -18));
     this.sun.target.position.set(sim.x, 0, -d - 14);
-    this.hitFlash = Math.max(0, this.hitFlash - dt * 3);
+    if (!paused) this.hitFlash = Math.max(0, this.hitFlash - dt * 3);
 
     this.renderer.render(this.scene, this.camera);
   }

@@ -107,10 +107,15 @@ body {
   color: #fff;
   text-shadow: 0 1px 3px #000;
 }
-.hearts {
+.lefty {
   position: absolute;
-  top: calc(14px + 5.4em);
+  top: calc(14px + 5.2em);
   left: 16px;
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+.hearts {
   display: flex;
   gap: 4px;
   font-size: clamp(16px, 2.6vw, 22px);
@@ -247,6 +252,187 @@ body {
 }
 .flash.white {
   background: #eafcff;
+}
+
+#lines {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.specials {
+  font-size: clamp(13px, 2vw, 16px);
+  text-shadow: 0 1px 3px #000;
+}
+.bossbar {
+  position: absolute;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  background: rgba(110, 16, 40, 0.85);
+  padding: 6px 14px;
+  border-radius: 8px;
+  font-size: clamp(11px, 1.8vw, 14px);
+  white-space: nowrap;
+}
+.bossbar span {
+  display: flex;
+  gap: 5px;
+}
+.bossbar i {
+  width: 26px;
+  height: 7px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.2);
+}
+.bossbar i.on {
+  background: #ff5a7a;
+  box-shadow: 0 0 6px #ff5a7a;
+}
+.banner {
+  position: absolute;
+  top: 18%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: var(--font);
+  font-weight: 800;
+  font-size: clamp(14px, 2.6vw, 20px);
+  background: rgba(11, 13, 18, 0.7);
+  padding: 0.35em 1em;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 210, 63, 0.6);
+  white-space: nowrap;
+}
+.banner.in {
+  animation: bannerIn 2.2s ease-out forwards;
+}
+@keyframes bannerIn {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
+  12%,
+  80% {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.word {
+  position: absolute;
+  top: 34%;
+  left: 50%;
+  transform: translate(-50%, -50%) scale(0.4);
+  font-family: var(--font);
+  font-weight: 900;
+  font-size: clamp(30px, 8vw, 72px);
+  letter-spacing: -0.02em;
+  color: #fff;
+  -webkit-text-stroke: 2px rgba(0, 0, 0, 0.55);
+  text-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 0 24px rgba(255, 210, 63, 0.5);
+  white-space: nowrap;
+  opacity: 0;
+}
+.word.great {
+  color: var(--gold);
+}
+.word.bad {
+  color: #ff8a8a;
+}
+.word.boss {
+  color: #ffffff;
+  text-shadow: 0 4px 0 rgba(110, 16, 40, 0.8), 0 0 30px rgba(255, 90, 122, 0.8);
+}
+.word.pop {
+  animation: wordPop 0.9s cubic-bezier(0.2, 1.6, 0.4, 1) forwards;
+}
+.word.boss.pop {
+  animation-duration: 1.6s;
+}
+@keyframes wordPop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.4) rotate(-6deg);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.12) rotate(2deg);
+  }
+  30%,
+  75% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1) rotate(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -64%) scale(0.96);
+  }
+}
+.prompt {
+  position: absolute;
+  left: 50%;
+  bottom: calc(22% + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  font-family: var(--font);
+  font-weight: 900;
+  font-size: clamp(16px, 3.4vw, 26px);
+  background: var(--gold);
+  color: #1f1600;
+  padding: 0.4em 1.1em;
+  border-radius: 999px;
+  white-space: nowrap;
+  animation: promptPulse 0.45s ease-in-out infinite alternate;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+}
+@keyframes promptPulse {
+  from {
+    transform: translateX(-50%) scale(1);
+  }
+  to {
+    transform: translateX(-50%) scale(1.07);
+  }
+}
+.prompt em {
+  font-style: normal;
+  font-size: 0.6em;
+  opacity: 0.7;
+  margin-left: 0.4em;
+}
+.bubble {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  background: #fff;
+  color: #1a2230;
+  font-family: var(--font);
+  font-weight: 700;
+  font-size: clamp(10px, 1.7vw, 14px);
+  padding: 0.35em 0.75em;
+  border-radius: 12px;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
+}
+.bubble::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  margin-left: -6px;
+  border: 6px solid transparent;
+  border-bottom: 0;
+  border-top-color: #fff;
+}
+.bubble.boss {
+  background: #ffd23f;
+  font-size: clamp(12px, 2.2vw, 18px);
+}
+.bubble.boss::after {
+  border-top-color: #ffd23f;
 }
 
 /* ---------- screens ---------- */
@@ -453,6 +639,21 @@ body {
   cursor: pointer;
 }
 @media (max-width: 600px) {
+  .prompt {
+    white-space: normal;
+    width: max-content;
+    max-width: 90vw;
+    text-align: center;
+    font-size: 17px;
+    bottom: calc(26% + env(safe-area-inset-bottom));
+  }
+  .prompt em {
+    display: block;
+    margin: 0;
+  }
+  .word {
+    font-size: clamp(26px, 9vw, 44px);
+  }
   .pause-btn {
     left: auto;
     right: 14px;

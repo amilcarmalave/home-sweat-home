@@ -15,7 +15,10 @@ Open **game.html** (from the dev server, or the Pages site) and pick a runner. R
 
 - **Keyboard:** ← → / A D lanes · ↑ W Space jump · ↓ S crouch (hold to stay low) · Shift boost · hold R to "run in place" · P / Esc pause
 - **Phone:** swipe ← → lanes · swipe ↑ jump · swipe ↓ crouch (keep the finger down to stay low) · tap boost
-- `` ` `` or the DEV button toggles the dev overlay (game state + incoming actions). `?seed=123` fixes the track.
+- Arms up (the camera's boost action; Shift / tap for now) declines the Cold Brew evangelist and hits Skip Intro on the Smart TV. Jump on roofs, phone zombies and the salesman's clipboard. M mutes the music.
+- `` ` `` or the DEV button toggles the dev overlay (game state + incoming actions). `?stage=1` starts in the Living Room.
+
+Stages are hand-made sections on the music's beat grid (`src/game/content.ts`), each ending in a mini boss (`src/game/boss.ts`). The music is generated in the browser and clocked by distance (`src/game/music.ts`), so obstacles land on the beat at any running pace.
 
 Every input is an adapter that sends the same game actions (`src/input/actions.ts`): keyboard, touch, and `ControllerActionSource`, which is where the camera tracker plugs in. `npx vite --mode http --port 5180` serves plain HTTP for desktop-only testing.
 

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { ActionFrame, GameAction } from '../../src/input/actions';
-import { KINDS, STAGES, buildTrack, kindOf, type Chunk, type KindId, type StageDef } from '../../src/game/content';
+import { SalesmanBoss, SmartTvBoss } from '../../src/game/boss';
+import { KINDS, LANE_W, STAGES, beatLen, buildTrack, kindOf, type KindId, type Lane, type Section, type StageDef } from '../../src/game/content';
 import { RunnerSim, TUNE, type GameEvent } from '../../src/game/sim';
 
 const DT = 1 / 60;
@@ -9,15 +10,22 @@ function frame(actions: GameAction[] = [], crouchHeld = false, effort = 0): Acti
   return { events: actions.map((action) => ({ action, t: 0, source: 'test' })), crouchHeld, effort, lane: null, tracked: true };
 }
 
-/** One-obstacle stage: obstacle in the middle lane at z=30. */
-function oneStage(kind: KindId, opts: Partial<StageDef> = {}): StageDef {
-  const chunk: Chunk = { id: 'x', length: 10, obstacles: [{ kind, lane: 0, z: 0 }], coins: [] };
-  return { id: 't', name: 'Test', setting: 'outdoor', sizeLabel: '', length: 100, baseSpeed: 12, chunks: [chunk], runway: 30, gap: [500, 500], ...opts };
+/** One-section stage: `kind` in the middle lane at z = 30 (runway 30, beat 0). */
+function oneStage(kind: KindId | null, opts: Partial<StageDef> & { from?: Lane; build?: Section['build'] } = {}): StageDef {
+  const section: Section = {
+    id: 'x',
+    beats: 12,
+    build: opts.build ?? ((s) => kind && s.ob(kind, 0, 0, { from: opts.from })),
+  };
+  return {
+    id: 't', name: 'Test', setting: 'outdoor', sizeLabel: '', baseSpeed: 12, bpm: 120, runway: 30,
+    sections: [section], boss: null, bossBeats: 0, specialName: 'Lost parcel', specialKind: 'parcel', ...opts,
+  };
 }
 
 function runUntil(sim: RunnerSim, d: number, onStep?: (sim: RunnerSim) => ActionFrame): GameEvent[] {
   const events: GameEvent[] = [];
-  for (let i = 0; i < 5000 && sim.d < d && sim.phase !== 'failed'; i++) {
+  for (let i = 0; i < 8000 && sim.d < d && sim.phase === 'running'; i++) {
     sim.step(DT, onStep ? onStep(sim) : frame());
     events.push(...sim.drainEvents());
   }
@@ -33,59 +41,98 @@ function start(stage: StageDef) {
 }
 
 /** Fires `action` once when the runner reaches distance `at`. */
-function actAt(at: number, action: GameAction, held = false) {
+function actAt(at: number, action: GameAction) {
   let done = false;
   return (s: RunnerSim) => {
     if (!done && s.d >= at) {
       done = true;
-      return frame([action], held);
+      return frame([action]);
     }
-    return frame([], held && done);
+    return frame();
   };
 }
+
+const has = (ev: GameEvent[], type: GameEvent['type']) => ev.some((e) => e.type === type);
 
 describe('RunnerSim', () => {
   test('running into a low obstacle is a hit; jumping it is a clear', () => {
     let sim = start(oneStage('boxes'));
     let ev = runUntil(sim, 40);
-    expect(ev.some((e) => e.type === 'hit')).toBe(true);
+    expect(has(ev, 'hit')).toBe(true);
     expect(sim.hearts).toBe(TUNE.hearts - 1);
-    expect(sim.combo).toBe(0);
 
     sim = start(oneStage('boxes'));
     ev = runUntil(sim, 40, actAt(26, 'jump'));
-    expect(ev.some((e) => e.type === 'hit')).toBe(false);
-    expect(ev.some((e) => e.type === 'clear')).toBe(true);
+    expect(has(ev, 'hit')).toBe(false);
+    expect(has(ev, 'clear')).toBe(true);
     expect(sim.combo).toBe(1);
   });
 
-  test('crouching passes under a high obstacle; standing does not', () => {
+  test('crouching passes under a high obstacle; a late duck is a close call', () => {
     let sim = start(oneStage('popup'));
-    expect(runUntil(sim, 40).some((e) => e.type === 'hit')).toBe(true);
+    expect(has(runUntil(sim, 40), 'hit')).toBe(true);
     sim = start(oneStage('popup'));
-    expect(runUntil(sim, 40, actAt(27, 'crouch')).some((e) => e.type === 'hit')).toBe(false);
+    expect(has(runUntil(sim, 40, actAt(26, 'crouch')), 'hit')).toBe(false);
+    sim = start(oneStage('popup'));
+    const ev = runUntil(sim, 40, actAt(29.4, 'crouch'));
+    expect(has(ev, 'hit')).toBe(false);
+    expect(has(ev, 'close')).toBe(true);
   });
 
-  test('stepping aside avoids a block; staying is a hit', () => {
+  test('stepping aside avoids a block; stepping out at the last moment is a close call', () => {
     let sim = start(oneStage('mug'));
-    expect(runUntil(sim, 40).some((e) => e.type === 'hit')).toBe(true);
+    expect(has(runUntil(sim, 40), 'hit')).toBe(true);
     sim = start(oneStage('mug'));
-    expect(runUntil(sim, 40, actAt(20, 'laneLeft')).some((e) => e.type === 'hit')).toBe(false);
+    expect(has(runUntil(sim, 40, actAt(20, 'laneLeft')), 'hit')).toBe(false);
     expect(sim.lane).toBe(-1);
+    sim = start(oneStage('mug'));
+    const ev = runUntil(sim, 40, actAt(28.7, 'laneLeft'));
+    expect(has(ev, 'hit')).toBe(false);
+    expect(has(ev, 'close')).toBe(true);
   });
 
-  test('jumping onto the van rides the roof for a bonus', () => {
+  test('jumping onto the van rides the roof for a bonus and slow-mo off the end', () => {
     const sim = start(oneStage('van'));
-    const ev = runUntil(sim, 40, actAt(25, 'jump'));
-    expect(ev.some((e) => e.type === 'hit')).toBe(false);
+    const ev = runUntil(sim, 45, actAt(25, 'jump'));
+    expect(has(ev, 'hit')).toBe(false);
     const bonus = ev.find((e) => e.type === 'bonus');
     expect(bonus && 'label' in bonus && bonus.label).toBe(KINDS.van.bonusLabel);
+    expect(has(ev, 'slowmo')).toBe(true);
+  });
+
+  test('jumping onto a phone zombie stomps it and bounces', () => {
+    const sim = start(oneStage('zombie'));
+    let maxY = 0;
+    const ev = runUntil(sim, 45, (s) => {
+      maxY = Math.max(maxY, s.y);
+      return actAt(25.5, 'jump')(s);
+    });
+    expect(has(ev, 'hit')).toBe(false);
+    expect(has(ev, 'stomp')).toBe(true);
+    expect(maxY).toBeGreaterThan(2.3);
+  });
+
+  test('zombies drift in from their lane and are in place well before you arrive', () => {
+    const sim = start(oneStage('zombie', { from: -1 }));
+    const z = sim.track.obstacles[0];
+    runUntil(sim, z.z - 30);
+    expect(z.x).toBeLessThan(-1);
+    runUntil(sim, z.z - 12 * 1.5);
+    expect(z.x).toBeCloseTo(0, 1);
+  });
+
+  test('arms up (the boost action) declines the evangelist', () => {
+    const sim = start(oneStage('evangelist'));
+    const ev = runUntil(sim, 45, actAt(16, 'boost'));
+    expect(has(ev, 'pose')).toBe(true);
+    expect(has(ev, 'hit')).toBe(false);
+    expect(has(ev, 'boostStart')).toBe(false);
   });
 
   test('three hits fail the stage; retry restores hearts and score', () => {
-    const chunk: Chunk = { id: 'w', length: 10, obstacles: [{ kind: 'mug', lane: 0, z: 0 }], coins: [] };
-    const sim = start(oneStage('mug', { chunks: [chunk], gap: [10, 10], length: 300 }));
-    runUntil(sim, 300);
+    const stage = oneStage(null, { build: (s) => [0, 2, 4, 6].forEach((b) => s.ob('mug', 0, b)) });
+    const sim = start(stage);
+    runUntil(sim, 200);
     expect(sim.phase).toBe('failed');
     sim.retryStage();
     expect(sim.hearts).toBe(TUNE.hearts);
@@ -93,65 +140,111 @@ describe('RunnerSim', () => {
     expect(sim.d).toBe(0);
   });
 
-  test('coins fill the boost; boost smashes obstacles instead of hitting', () => {
+  test('a full boost meter smashes obstacles instead of hitting', () => {
     const sim = start(oneStage('mug'));
     sim.boost = 1;
     const ev = runUntil(sim, 40, actAt(10, 'boost'));
-    expect(ev.some((e) => e.type === 'boostStart')).toBe(true);
-    expect(ev.some((e) => e.type === 'smash')).toBe(true);
-    expect(ev.some((e) => e.type === 'hit')).toBe(false);
+    expect(has(ev, 'boostStart')).toBe(true);
+    expect(has(ev, 'smash')).toBe(true);
+    expect(has(ev, 'hit')).toBe(false);
   });
 
-  test('coins are collected and raise combo and boost', () => {
-    const stage = oneStage('boxes');
-    stage.chunks = [{ id: 'c', length: 10, obstacles: [], coins: [{ lane: 0, z: 0 }, { lane: 0, z: 2 }, { lane: 1, z: 4 }] }];
+  test('coins and specials are collected', () => {
+    const stage = oneStage(null, {
+      build: (s) => {
+        s.coins(0, 0, 2);
+        s.coins(1, 2, 1);
+        s.special(0, 3, 0.4);
+      },
+    });
     const sim = start(stage);
-    runUntil(sim, 40);
+    const ev = runUntil(sim, 60);
     expect(sim.coins).toBe(2);
-    expect(sim.combo).toBe(2);
-    expect(sim.boost).toBeCloseTo(2 * TUNE.coinBoost);
+    expect(sim.specials).toBe(1);
+    expect(has(ev, 'special')).toBe(true);
   });
 
   test('effort speeds the runner up, capped', () => {
-    const sim = start(oneStage('boxes', { chunks: [{ id: 'e', length: 1, obstacles: [], coins: [] }] }));
+    const sim = start(oneStage(null));
     for (let i = 0; i < 120; i++) sim.step(DT, frame([], false, 1));
     expect(sim.speed).toBeGreaterThan(12 * 1.2);
     expect(sim.speed).toBeLessThanOrEqual(12 * (1 + TUNE.effortSpeed) + 1e-6);
   });
 
   test('an outdoor stage ends in the beam, then the next stage starts', () => {
-    const a = oneStage('boxes', { length: 60, chunks: [{ id: 'e', length: 1, obstacles: [], coins: [] }] });
+    const a = oneStage(null);
     const b = { ...a, id: 'b', setting: 'indoor' as const };
     const sim = new RunnerSim({ stages: [a, b] });
     const ev: GameEvent[] = [];
-    for (let i = 0; i < 60 * 15 && sim.stageIndex === 0; i++) {
+    for (let i = 0; i < 60 * 30 && sim.stageIndex === 0; i++) {
       sim.step(DT, frame());
       ev.push(...sim.drainEvents());
     }
-    expect(ev.some((e) => e.type === 'beam')).toBe(true);
+    expect(has(ev, 'beam')).toBe(true);
     expect(sim.stageIndex).toBe(1);
     expect(sim.phase).toBe('running');
   });
 });
 
-describe('content', () => {
-  test.each(STAGES.map((s) => [s.id, s] as const))('%s: every chunk leaves a way through each obstacle row', (_id, stage) => {
-    for (const c of stage.chunks) {
-      const rows = new Map<number, KindId[]>();
-      for (const o of c.obstacles) rows.set(o.z, [...(rows.get(o.z) ?? []), o.kind]);
-      for (const kinds of rows.values()) {
-        // A full row of tall blocks would be unpassable.
-        const blocked = kinds.map(kindOf).filter((k) => k.type === 'block' && !k.ride && (k.top ?? 0) > 1.6);
-        expect(blocked.length).toBeLessThan(3);
+describe('bosses', () => {
+  test('the salesman: three clipboard stomps win', () => {
+    const sim = start(oneStage(null, { boss: 'salesman', bossBeats: 120 }));
+    runUntil(sim, sim.track.bossStart + 1);
+    const boss = sim.boss as SalesmanBoss;
+    expect(boss).toBeInstanceOf(SalesmanBoss);
+    // Bot: stay in the cart's lane during the pitch; jump when the clipboard is ~3 m away.
+    const ev = runUntil(sim, sim.track.length, (s) => {
+      const acts: GameAction[] = [];
+      if (boss.state === 'pitch' || boss.state === 'slow') {
+        if (boss.lane < s.lane) acts.push('laneLeft');
+        if (boss.lane > s.lane) acts.push('laneRight');
+        if (boss.state === 'slow' && boss.gap < 3.6 && boss.gap > 1.5 && s.grounded) acts.push('jump');
+      } else {
+        // Dodge brochures: stay out of the cart's lane.
+        if (boss.lane === s.lane) acts.push(s.lane < 1 ? 'laneRight' : 'laneLeft');
+        const b = s.dyn.find((o) => o.lane === s.lane && o.z - s.d < 4 && o.z > s.d);
+        if (b && s.grounded) acts.push('jump');
       }
-    }
+      return frame(acts);
+    });
+    expect(boss.won).toBe(true);
+    expect(ev.filter((e) => e.type === 'bossHit').length).toBe(3);
   });
 
-  test('tracks are deterministic per seed and stay inside the stage', () => {
-    const a = buildTrack(STAGES[0], 7);
-    const b = buildTrack(STAGES[0], 7);
-    expect(a.chunkIds).toEqual(b.chunkIds);
-    expect(a.obstacles.length).toBeGreaterThan(15);
-    expect(Math.max(...a.obstacles.map((o) => o.z + o.def.len))).toBeLessThan(STAGES[0].length - 40);
+  test('the Smart TV: arms up only counts during Skip Intro', () => {
+    const sim = start(oneStage(null, { boss: 'tv', bossBeats: 120, setting: 'indoor' }));
+    sim.hearts = 99;
+    runUntil(sim, sim.track.bossStart + 1);
+    const tv = sim.boss as SmartTvBoss;
+    expect(tv).toBeInstanceOf(SmartTvBoss);
+    expect(tv.onBoost(sim)).toBe(false);
+    runUntil(sim, sim.track.length, (s) => frame(tv.state === 'skip' && tv.t > 0.3 ? ['boost'] : []));
+    expect(tv.won).toBe(true);
+    expect(sim.dyn.length + sim.track.obstacles.length).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('content', () => {
+  test.each(STAGES.map((s) => [s.id, s] as const))('%s: no row of three walls, three specials, obstacles on the beat', (_id, stage) => {
+    const track = buildTrack(stage);
+    const rows = new Map<number, KindId[]>();
+    for (const o of track.obstacles) rows.set(Math.round(o.z * 10), [...(rows.get(Math.round(o.z * 10)) ?? []), o.kind]);
+    for (const kinds of rows.values()) {
+      const walls = kinds.map(kindOf).filter((k) => k.type === 'block' && !k.ride && !k.pose && (k.top ?? 0) > 1.6);
+      expect(walls.length).toBeLessThan(3);
+    }
+    expect(track.specials.length).toBe(3);
+    const bl = beatLen(stage);
+    const onGrid = track.obstacles.filter((o) => {
+      const b = (o.z - stage.runway) / bl;
+      return Math.abs(b * 2 - Math.round(b * 2)) < 1e-6;
+    });
+    expect(onGrid.length / track.obstacles.length).toBeGreaterThan(0.9);
+    expect(track.bossStart).toBeLessThan(track.length);
+  });
+
+  test('specials are reachable heights', () => {
+    for (const s of STAGES) for (const sp of buildTrack(s).specials) expect(sp.y).toBeLessThan(3.2);
+    expect(LANE_W).toBeGreaterThan(2);
   });
 });

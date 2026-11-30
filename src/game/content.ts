@@ -1,17 +1,22 @@
 /**
- * Game content as data: obstacle kinds, chunks and the two first-build stages
- * (Residential Street outdoors, Living Room indoors). Adding an obstacle or a
- * chunk is a data change here; the renderer picks a mesh by `kind`.
+ * Game content as data: obstacle kinds, and the two first-build stages as
+ * hand-designed sections placed on the music's beat grid. Each section builds
+ * up and is followed by a breather; each stage ends in a mini boss
+ * (see boss.ts). Adding a set piece is a data change here plus a mesh in
+ * props.ts.
  */
 
 export type Lane = -1 | 0 | 1;
 
 /**
- * low   — hurdle: jump over (or land on it if `ride`).
- * high  — overhead: crouch under.
- * block — wall: step to another lane (or jump onto it if `ride` and low enough).
+ * low   — hurdle: jump over (or stand on it if `ride`).
+ * high  — overhead: crouch (dive) under.
+ * block — wall: step to another lane (or jump onto it if `ride`, stomp it if `stomp`).
  */
 export type HitType = 'low' | 'high' | 'block';
+
+/** How a set piece moves into its lane as you approach (fully in place ≥ 1.5 s before you arrive). */
+export type Entrance = 'hedge' | 'drift' | 'yard';
 
 export interface ObstacleKind {
   type: HitType;
@@ -26,23 +31,56 @@ export interface ObstacleKind {
   /** Bonus for riding it / the harder way. */
   bonus?: number;
   bonusLabel?: string;
+  /** Land on it from above: bounce, knock it over, bonus. */
+  stomp?: { points: number; label: string };
+  /** Arms up (the boost action) while it's ahead clears it. */
+  pose?: { points: number; label: string; prompt: string };
+  enter?: Entrance;
+  /** Short slow-motion when you come off it after a ride. */
+  slowmo?: boolean;
+  /** Speech bubble shown as you approach. */
+  bubble?: string[];
+  /** Word shown when you clear it the intended way. */
+  clearWord?: string;
   /** What the HUD calls it on a hit. */
   label: string;
 }
 
 export const KINDS = {
-  // Residential Street — "Visitors"
-  van: { type: 'block', len: 6.5, top: 1.45, ride: true, bonus: 250, bonusLabel: 'ROOF RIDE', label: 'Delivery van' },
-  boxes: { type: 'low', len: 1.1, top: 0.75, label: 'Package pile' },
+  // ----- Residential Street: "Visitors" -----
+  van: { type: 'block', len: 6.5, top: 1.45, ride: true, bonus: 250, bonusLabel: 'ROOF RIDE', slowmo: true, label: 'Double-parked van' },
+  car: { type: 'block', len: 4.2, top: 1.1, ride: true, bonus: 60, bonusLabel: 'HOOD HOP', label: 'Parked hatchback' },
+  boxes: { type: 'low', len: 1.1, top: 0.75, label: 'Package pile', clearWord: 'HOP' },
   bins: { type: 'low', len: 0.9, top: 0.95, label: 'Recycling bins' },
   note: { type: 'high', len: 0.35, bottom: 1.15, label: '"Sorry we missed you"' },
-  salesman: { type: 'block', len: 0.8, top: 2.1, label: 'Door salesman' },
-  // Living Room — "Ads"
-  cable: { type: 'low', len: 0.5, top: 0.5, label: 'Charger cable' },
-  popup: { type: 'high', len: 0.3, bottom: 1.1, label: 'Pop-up ad' },
-  remote: { type: 'block', len: 6, top: 0.65, ride: true, bonus: 100, bonusLabel: 'REMOTE RIDE', label: 'TV remote' },
+  salesman: {
+    type: 'block', len: 0.8, top: 2.1, enter: 'hedge', label: 'Door salesman',
+    bubble: ['Got a minute for gutters?', 'Is the homeowner home?', 'Limited-time roof deal!'],
+  },
+  evangelist: {
+    type: 'block', len: 0.8, top: 2.0, label: 'Cold Brew evangelist',
+    pose: { points: 150, label: "NO THANKS, I'M DECAF", prompt: 'ARMS UP to decline' },
+    bubble: ['Have you heard the Good Brew?', 'Cold Brew saves!', 'Just one pamphlet!'],
+  },
+  zombie: {
+    type: 'block', len: 0.7, top: 1.55, enter: 'drift', label: 'Phone zombie',
+    stomp: { points: 120, label: 'HEADS UP!' },
+    bubble: ['…', 'lol', 'one sec', 'brb'],
+  },
+  dog: { type: 'low', len: 0.9, top: 0.6, enter: 'yard', label: 'Very excited dog', clearWord: 'GOOD DOG', bubble: ['WOOF!', 'ARF!', 'BALL?'] },
+  sprinkler: { type: 'high', len: 0.6, bottom: 1.0, label: 'Lawn sprinkler', clearWord: 'STAYED DRY' },
+  brochure: { type: 'low', len: 0.7, top: 0.55, label: 'Brochure stack' },
+  // ----- Living Room: "Ads" -----
+  cable: { type: 'low', len: 0.5, top: 0.5, label: 'Charger cable', clearWord: 'HURDLE' },
+  popup: { type: 'high', len: 0.3, bottom: 1.1, label: 'Pop-up ad', clearWord: 'AD BLOCKED' },
+  remote: { type: 'block', len: 6, top: 0.65, ride: true, bonus: 100, bonusLabel: 'REMOTE RIDE', slowmo: true, label: 'TV remote' },
   mug: { type: 'block', len: 2.6, top: 3.2, label: 'Coffee mug' },
-  book: { type: 'low', len: 1.6, top: 0.7, label: 'Paperback' },
+  book: { type: 'low', len: 1.6, top: 0.7, ride: true, bonus: 40, bonusLabel: 'BOOKWORM', label: 'Paperback' },
+  bookstack: { type: 'block', len: 1.8, top: 1.45, ride: true, bonus: 120, bonusLabel: 'TOP SHELF', label: 'Stack of books' },
+  // ----- Smart TV boss projectiles -----
+  trailer: { type: 'block', len: 0.4, top: 2.6, label: 'Autoplay trailer' },
+  loadbar: { type: 'low', len: 0.4, top: 0.55, label: 'Loading bar' },
+  subtitle: { type: 'high', len: 0.3, bottom: 1.05, label: 'Subtitles' },
 } satisfies Record<string, ObstacleKind>;
 
 export type KindId = keyof typeof KINDS;
@@ -51,173 +89,31 @@ export function kindOf(id: KindId): ObstacleKind {
   return KINDS[id];
 }
 
-export interface ChunkObstacle {
-  kind: KindId;
-  lane: Lane;
-  z: number;
+export type SpecialKind = 'parcel' | 'sock';
+
+export interface SectionBuilder {
+  /** Place an obstacle at a beat (its near edge reaches you on that beat). */
+  ob(kind: KindId, lane: Lane, beat: number, opts?: { from?: Lane; len?: number }): void;
+  /** Coins every `step` beats; `arc` lifts the middle (jump arcs), `y` raises them (roofs). */
+  coins(lane: Lane, beat: number, count: number, opts?: { step?: number; arc?: number; y?: number }): void;
+  /** Five coins in a jump arc centred on `beat`. */
+  arcOver(lane: Lane, beat: number, y?: number): void;
+  /** A rare collectible. */
+  special(lane: Lane, beat: number, y?: number): void;
+  /** Visual-only route marking (the sidewalk along the road). */
+  zone(lane: Lane, fromBeat: number, toBeat: number, kind: 'sidewalk'): void;
 }
 
-export interface ChunkCoin {
-  lane: Lane;
-  z: number;
-  y?: number;
-}
-
-export interface Chunk {
+export interface Section {
   id: string;
-  length: number;
-  weight?: number;
-  obstacles: ChunkObstacle[];
-  coins: ChunkCoin[];
+  /** Shown as a small banner when the section starts (set pieces only). */
+  title?: string;
+  beats: number;
+  build(s: SectionBuilder): void;
 }
-
-/** A line of coins; `arc` lifts the middle (for jump arcs), `y0` a base height (for roofs). */
-export function coinLine(lane: Lane, z0: number, count: number, step = 2.2, arc = 0, y0 = 0): ChunkCoin[] {
-  return Array.from({ length: count }, (_, i) => {
-    const f = count > 1 ? i / (count - 1) : 0.5;
-    return { lane, z: z0 + i * step, y: y0 + arc * Math.sin(Math.PI * f) };
-  });
-}
-
-const ALL: Lane[] = [-1, 0, 1];
-const across = (kind: KindId, z: number): ChunkObstacle[] => ALL.map((lane) => ({ kind, lane, z }));
-
-/** Mirror a chunk left↔right so authored patterns come in both hands. */
-function mirror(c: Chunk): Chunk {
-  return {
-    ...c,
-    id: `${c.id}~m`,
-    obstacles: c.obstacles.map((o) => ({ ...o, lane: -o.lane as Lane })),
-    coins: c.coins.map((o) => ({ ...o, lane: -o.lane as Lane })),
-  };
-}
-
-const withMirrors = (cs: Chunk[]) => cs.flatMap((c) => [c, mirror(c)]);
-
-const RESIDENTIAL_CHUNKS: Chunk[] = withMirrors([
-  {
-    // Step around the van, or jump on the roof and ride it (+250).
-    id: 'van',
-    length: 16,
-    weight: 3,
-    obstacles: [{ kind: 'van', lane: 0, z: 4 }],
-    coins: [...coinLine(0, 4.8, 3, 2.2, 0, 1.45), ...coinLine(-1, 0, 6, 2.4)],
-  },
-  {
-    id: 'boxes-row',
-    length: 12,
-    obstacles: [
-      { kind: 'boxes', lane: -1, z: 4 },
-      { kind: 'boxes', lane: 0, z: 4 },
-    ],
-    coins: coinLine(0, 0.5, 5, 2, 1.6),
-  },
-  {
-    id: 'bins-zig',
-    length: 22,
-    obstacles: [
-      { kind: 'bins', lane: 1, z: 2 },
-      { kind: 'bins', lane: -1, z: 10 },
-      { kind: 'bins', lane: 0, z: 18 },
-    ],
-    coins: [...coinLine(0, 0, 4, 2), ...coinLine(1, 8, 4, 2)],
-  },
-  {
-    // A giant "Sorry we missed you" note flutters across two lanes: crouch or step.
-    id: 'note',
-    length: 12,
-    weight: 2,
-    obstacles: [
-      { kind: 'note', lane: 0, z: 5 },
-      { kind: 'note', lane: 1, z: 5 },
-    ],
-    coins: coinLine(0, 1, 5, 2, 0, 0.4),
-  },
-  {
-    // Salesman bursts out of the hedge into your lane.
-    id: 'salesman',
-    length: 14,
-    weight: 2,
-    obstacles: [{ kind: 'salesman', lane: 1, z: 6 }],
-    coins: coinLine(1, -4, 4, 2.2),
-  },
-  {
-    // Notes over the whole road: everyone crouches.
-    id: 'note-wall',
-    length: 12,
-    obstacles: across('note', 5),
-    coins: coinLine(-1, 0, 5, 2),
-  },
-  {
-    id: 'van-boxes',
-    length: 22,
-    obstacles: [
-      { kind: 'van', lane: -1, z: 2 },
-      { kind: 'boxes', lane: 0, z: 12 },
-      { kind: 'boxes', lane: 1, z: 12 },
-    ],
-    coins: [...coinLine(-1, 2.8, 3, 2.2, 0, 1.45), ...coinLine(0, 9, 4, 2, 1.6)],
-  },
-]);
-
-const LIVING_CHUNKS: Chunk[] = withMirrors([
-  {
-    // Charger cable across the whole rug: jump.
-    id: 'cable',
-    length: 12,
-    weight: 2,
-    obstacles: across('cable', 6),
-    coins: coinLine(0, 1.5, 5, 2.2, 1.5),
-  },
-  {
-    // Pop-up ad over two lanes: crouch under, or step to the open lane.
-    id: 'popup',
-    length: 12,
-    weight: 3,
-    obstacles: [
-      { kind: 'popup', lane: -1, z: 5 },
-      { kind: 'popup', lane: 0, z: 5 },
-    ],
-    coins: coinLine(0, 1, 5, 2, 0, 0.1),
-  },
-  {
-    // TV remote ledge: jump on and ride it (+100), caps on top.
-    id: 'remote',
-    length: 16,
-    weight: 2,
-    obstacles: [{ kind: 'remote', lane: 1, z: 4 }],
-    coins: [...coinLine(1, 4.6, 3, 2.2, 0, 0.65), ...coinLine(0, 0, 6, 2.4)],
-  },
-  {
-    id: 'mugs',
-    length: 20,
-    obstacles: [
-      { kind: 'mug', lane: -1, z: 3 },
-      { kind: 'mug', lane: 1, z: 13 },
-    ],
-    coins: [...coinLine(0, 0, 4, 2), ...coinLine(-1, 10, 4, 2)],
-  },
-  {
-    id: 'books',
-    length: 18,
-    obstacles: [
-      { kind: 'book', lane: 0, z: 3 },
-      { kind: 'book', lane: 1, z: 3 },
-      { kind: 'popup', lane: -1, z: 12 },
-      { kind: 'popup', lane: 0, z: 12 },
-    ],
-    coins: coinLine(1, 8, 5, 2),
-  },
-  {
-    // Ad wall over all three lanes.
-    id: 'popup-wall',
-    length: 12,
-    obstacles: across('popup', 5),
-    coins: coinLine(1, 0, 5, 2, 0, 0.1),
-  },
-]);
 
 export type StageSetting = 'outdoor' | 'indoor';
+export type BossKind = 'salesman' | 'tv';
 
 export interface StageDef {
   id: string;
@@ -225,16 +121,306 @@ export interface StageDef {
   setting: StageSetting;
   /** HUD size chip. */
   sizeLabel: string;
-  /** Track length, m. */
-  length: number;
   /** m/s at no effort. */
   baseSpeed: number;
-  chunks: Chunk[];
+  /** Music tempo at base speed; one beat = baseSpeed × 60 / bpm metres. */
+  bpm: number;
   /** Clear track at the start, m (after a size switch: ≥ 2 s). */
   runway: number;
-  /** Gap range between chunks, m. */
-  gap: [number, number];
+  sections: Section[];
+  boss: BossKind | null;
+  /** Length of the boss arena in beats. */
+  bossBeats: number;
+  /** Name of the rare collectible on this stage. */
+  specialName: string;
+  specialKind: SpecialKind;
 }
+
+export const beatLen = (s: StageDef) => (s.baseSpeed * 60) / s.bpm;
+
+const rest = (beats: number, coinLane: Lane = 0): Section => ({
+  id: `breather-${beats}`,
+  beats,
+  build: (s) => s.coins(coinLane, 1, Math.max(0, beats * 2 - 4)),
+});
+
+// ---------------------------------------------------------------- Residential
+
+const RESIDENTIAL: Section[] = [
+  {
+    id: 'out-the-door',
+    beats: 16,
+    build: (s) => {
+      s.coins(0, 0, 12);
+      s.ob('boxes', 0, 8);
+      s.arcOver(0, 8);
+      s.coins(0, 10, 4);
+      s.ob('bins', 0, 14);
+      s.arcOver(0, 14);
+    },
+  },
+  {
+    id: 'notes',
+    title: '"Sorry we missed you"',
+    beats: 16,
+    build: (s) => {
+      s.ob('note', 0, 4);
+      s.ob('note', 1, 4);
+      s.coins(-1, 1, 6);
+      s.coins(0, 3, 3, { y: -0.3 });
+      s.ob('note', -1, 11);
+      s.ob('note', 0, 11);
+      s.ob('note', 1, 11);
+      s.coins(0, 10, 4, { y: -0.35 });
+    },
+  },
+  {
+    id: 'salesman',
+    title: 'Door-to-door',
+    beats: 12,
+    build: (s) => {
+      s.coins(0, 0, 6);
+      s.ob('salesman', 0, 7);
+      s.coins(-1, 5, 6);
+      s.coins(1, 5, 6);
+    },
+  },
+  rest(8, -1),
+  {
+    id: 'double-parked',
+    title: 'Double-parked',
+    beats: 16,
+    build: (s) => {
+      // Step around it, or jump on the roof and ride it (+250, slow-mo off the end).
+      s.ob('van', 0, 4);
+      s.coins(0, 4.3, 3, { step: 0.4, y: 1.45 });
+      s.coins(-1, 2, 6);
+      s.ob('boxes', 1, 4.5);
+      s.ob('sprinkler', -1, 10);
+      s.ob('sprinkler', 0, 10);
+      s.coins(1, 8, 6);
+    },
+  },
+  {
+    id: 'zombies',
+    title: 'Phone zombies',
+    beats: 16,
+    build: (s) => {
+      s.ob('zombie', 0, 4, { from: -1 });
+      s.coins(1, 1, 6);
+      s.ob('zombie', 1, 8, { from: 0 });
+      // Only a stomp bounce reaches this one.
+      s.special(1, 8.3, 2.6);
+      s.ob('zombie', -1, 12, { from: 0 });
+      s.coins(0, 10, 6);
+    },
+  },
+  rest(6, 1),
+  {
+    id: 'cold-brew',
+    title: 'The Church of Cold Brew',
+    beats: 12,
+    build: (s) => {
+      s.ob('evangelist', 0, 6);
+      s.ob('bins', -1, 6);
+      s.coins(0, 1, 8);
+      s.coins(1, 4, 5);
+    },
+  },
+  {
+    id: 'rooftops',
+    title: 'Roof run',
+    beats: 22,
+    build: (s) => {
+      // Car → van → van → van on the right; street on the left has its own trouble.
+      s.ob('car', 1, 2);
+      s.coins(1, 2.2, 2, { y: 1.1, step: 0.35 });
+      s.ob('van', 1, 3.6);
+      s.coins(1, 3.8, 3, { y: 1.45, step: 0.35 });
+      s.ob('van', 1, 5.6);
+      s.coins(1, 5.8, 3, { y: 1.45, step: 0.35 });
+      s.ob('van', 1, 7.6);
+      s.coins(1, 7.8, 2, { y: 1.45, step: 0.35 });
+      s.special(1, 8.4, 2.9);
+      s.ob('dog', 0, 5, { from: -1 });
+      s.arcOver(0, 5);
+      s.ob('sprinkler', -1, 9);
+      s.ob('sprinkler', 0, 9);
+      s.coins(-1, 12, 8);
+      s.ob('boxes', 0, 15);
+      s.ob('boxes', 1, 15);
+      s.arcOver(0, 15);
+      s.ob('note', -1, 19);
+      s.ob('note', 0, 19);
+    },
+  },
+  rest(6, 0),
+  {
+    id: 'sidewalk',
+    title: 'Sidewalk or street?',
+    beats: 24,
+    build: (s) => {
+      // Sidewalk (left): dogs, the evangelist, the parcel. Street: zombies and vans.
+      s.zone(-1, 0, 24, 'sidewalk');
+      s.coins(-1, 1, 10);
+      s.ob('dog', -1, 7, { from: -1 });
+      s.arcOver(-1, 7);
+      s.ob('evangelist', -1, 13);
+      s.coins(-1, 15, 6);
+      s.ob('dog', -1, 19, { from: -1 });
+      s.special(-1, 19, 1.7);
+      s.ob('zombie', 0, 4, { from: 1 });
+      s.ob('van', 1, 6);
+      s.coins(1, 6.3, 3, { step: 0.4, y: 1.45 });
+      s.ob('zombie', 1, 12, { from: 0 });
+      s.ob('van', 0, 16);
+      s.coins(0, 16.3, 3, { step: 0.4, y: 1.45 });
+      s.ob('bins', 1, 20);
+    },
+  },
+  {
+    id: 'rush-hour',
+    title: 'Rush hour',
+    beats: 16,
+    build: (s) => {
+      s.ob('note', -1, 2);
+      s.ob('note', 0, 2);
+      s.ob('note', 1, 2);
+      s.ob('zombie', 0, 6, { from: 1 });
+      s.ob('van', -1, 8);
+      s.ob('boxes', 1, 10);
+      s.ob('salesman', 1, 13);
+      s.ob('bins', 0, 13);
+      s.coins(-1, 9, 6);
+      s.arcOver(0, 13);
+    },
+  },
+  rest(8, 0),
+];
+
+// ---------------------------------------------------------------- Living Room
+
+const LIVING: Section[] = [
+  {
+    id: 'floor-level',
+    beats: 14,
+    build: (s) => {
+      s.coins(0, 0, 10);
+      for (const lane of [-1, 0, 1] as Lane[]) s.ob('cable', lane, 8);
+      s.arcOver(0, 8);
+      s.coins(0, 10, 6);
+    },
+  },
+  {
+    id: 'popups',
+    title: 'Pop-ups',
+    beats: 16,
+    build: (s) => {
+      s.ob('popup', -1, 4);
+      s.ob('popup', 0, 4);
+      s.coins(1, 1, 5);
+      s.coins(0, 3, 3, { y: -0.35 });
+      s.ob('popup', 0, 10);
+      s.ob('popup', 1, 10);
+      s.coins(-1, 7, 5);
+      s.coins(0, 9, 3, { y: -0.35 });
+    },
+  },
+  {
+    id: 'remote',
+    title: 'The remote',
+    beats: 14,
+    build: (s) => {
+      s.ob('remote', 1, 3);
+      s.coins(1, 3.3, 3, { step: 0.4, y: 0.65 });
+      s.special(1, 4.4, 2.3);
+      s.ob('mug', -1, 4);
+      s.coins(0, 1, 8);
+      s.ob('cable', 0, 9);
+      s.ob('cable', -1, 9);
+      s.arcOver(0, 9);
+    },
+  },
+  rest(6, 0),
+  {
+    id: 'cookie-wall',
+    title: 'Accept all cookies?',
+    beats: 12,
+    build: (s) => {
+      for (const lane of [-1, 0, 1] as Lane[]) s.ob('popup', lane, 6);
+      s.coins(0, 2, 4);
+      s.coins(0, 5, 3, { y: -0.35 });
+      s.coins(1, 8, 5);
+    },
+  },
+  {
+    id: 'mug-alley',
+    title: 'Mug alley',
+    beats: 16,
+    build: (s) => {
+      s.ob('mug', -1, 2);
+      s.ob('mug', 1, 5);
+      s.ob('mug', 0, 9);
+      s.ob('book', -1, 9);
+      s.coins(0, 1, 6);
+      s.coins(-1, 5, 3);
+      s.coins(-1, 9.2, 2, { y: 0.7, step: 0.4 });
+      s.ob('cable', -1, 13);
+      s.ob('cable', 0, 13);
+      s.ob('cable', 1, 13);
+      s.arcOver(-1, 13);
+    },
+  },
+  rest(6, -1),
+  {
+    id: 'book-stairs',
+    title: 'Book stairs',
+    beats: 20,
+    build: (s) => {
+      // Paperback → remote → book stack: a little rooftop run across the rug.
+      s.ob('book', 0, 2);
+      s.coins(0, 2.1, 2, { y: 0.7, step: 0.3 });
+      s.ob('remote', 0, 3);
+      s.coins(0, 3.3, 3, { y: 0.65, step: 0.4 });
+      s.ob('bookstack', 0, 5);
+      s.coins(0, 5.1, 2, { y: 1.45, step: 0.3 });
+      s.special(0, 6, 3.0);
+      s.ob('popup', -1, 4);
+      s.ob('popup', 1, 4);
+      s.ob('cable', -1, 10);
+      s.ob('cable', 0, 10);
+      s.ob('cable', 1, 10);
+      s.arcOver(0, 10);
+      s.ob('mug', 0, 14);
+      s.ob('popup', -1, 16);
+      s.ob('popup', 1, 16);
+      s.coins(1, 12, 6);
+    },
+  },
+  {
+    id: 'ad-storm',
+    title: 'Ad storm',
+    beats: 16,
+    build: (s) => {
+      s.ob('popup', 0, 2);
+      s.ob('popup', 1, 2);
+      s.ob('cable', -1, 4);
+      s.ob('cable', 0, 4);
+      s.ob('cable', 1, 4);
+      s.ob('popup', -1, 7);
+      s.ob('popup', 0, 7);
+      s.ob('mug', 1, 9);
+      s.ob('bookstack', -1, 11);
+      s.coins(-1, 11.1, 2, { y: 1.45, step: 0.3 });
+      s.special(-1, 12, 3.0);
+      s.ob('cable', 0, 13);
+      s.ob('cable', 1, 13);
+      s.coins(0, 0, 4);
+      s.arcOver(0, 13);
+    },
+  },
+  rest(8, 0),
+];
 
 export const STAGES: StageDef[] = [
   {
@@ -242,36 +428,57 @@ export const STAGES: StageDef[] = [
     name: 'Residential Street',
     setting: 'outdoor',
     sizeLabel: 'FULL SIZE',
-    length: 620,
     baseSpeed: 12,
-    chunks: RESIDENTIAL_CHUNKS,
+    bpm: 120,
     runway: 36,
-    gap: [12, 20],
+    sections: RESIDENTIAL,
+    boss: 'salesman',
+    bossBeats: 64,
+    specialName: 'Lost parcel',
+    specialKind: 'parcel',
   },
   {
     id: 'living',
     name: 'Living Room',
     setting: 'indoor',
     sizeLabel: 'TINY · 1/30 SCALE',
-    length: 620,
     baseSpeed: 12.5,
-    chunks: LIVING_CHUNKS,
+    bpm: 120,
     runway: 32,
-    gap: [11, 18],
+    sections: LIVING,
+    boss: 'tv',
+    bossBeats: 60,
+    specialName: 'Lost sock',
+    specialKind: 'sock',
   },
 ];
+
+// ---------------------------------------------------------------- placement
 
 export interface PlacedObstacle {
   id: number;
   kind: KindId;
   lane: Lane;
+  /** Lane it drifts in from. */
+  from: Lane;
+  /** Near edge along the track, m (moves for boss projectiles). */
   z: number;
+  len: number;
+  /** Current lateral position, m (moves for entrances / the cart). */
+  x: number;
+  /** World speed along the track, m/s (boss projectiles come at you: < 0). */
+  vz: number;
   def: ObstacleKind;
   /** Runtime flags. */
   hit: boolean;
   cleared: boolean;
+  /** Knocked over by a stomp or boost smash. */
   smashed: boolean;
+  /** Cleared by arms up. */
+  posed: boolean;
   ridden: boolean;
+  /** Player was in its lane while it was in reach. */
+  near: boolean;
 }
 
 export interface PlacedCoin {
@@ -282,58 +489,99 @@ export interface PlacedCoin {
   taken: boolean;
 }
 
-export interface Track {
-  stage: StageDef;
-  obstacles: PlacedObstacle[];
-  coins: PlacedCoin[];
-  chunkIds: string[];
+export interface PlacedSpecial extends PlacedCoin {
+  kind: SpecialKind;
 }
 
-/** Small seeded PRNG (mulberry32). */
-export function rng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+export interface Zone {
+  lane: Lane;
+  from: number;
+  to: number;
+  kind: 'sidewalk';
+}
+
+export interface SectionMark {
+  id: string;
+  title?: string;
+  z: number;
+}
+
+export interface Track {
+  stage: StageDef;
+  beatLen: number;
+  obstacles: PlacedObstacle[];
+  coins: PlacedCoin[];
+  specials: PlacedSpecial[];
+  zones: Zone[];
+  sections: SectionMark[];
+  /** Where the boss arena starts, m. */
+  bossStart: number;
+  /** Stage end, m. */
+  length: number;
+}
+
+let nextId = 1;
+
+export function placeObstacle(kind: KindId, lane: Lane, z: number, opts: { from?: Lane; len?: number; vz?: number } = {}): PlacedObstacle {
+  const def: ObstacleKind = KINDS[kind];
+  return {
+    id: nextId++,
+    kind,
+    lane,
+    from: opts.from ?? lane,
+    z,
+    len: opts.len ?? def.len,
+    x: lane * LANE_W,
+    vz: opts.vz ?? 0,
+    def,
+    hit: false,
+    cleared: false,
+    smashed: false,
+    posed: false,
+    ridden: false,
+    near: false,
   };
 }
 
-/** Lays chunks along the stage: runway, weighted picks (no repeats in a row), clear finish. */
-export function buildTrack(stage: StageDef, seed = 1): Track {
-  const rand = rng(seed);
+/** Lane width, m. Same at both sizes. */
+export const LANE_W = 2.1;
+
+/** Lays the sections end to end on the beat grid, then the boss arena. */
+export function buildTrack(stage: StageDef): Track {
+  const bl = beatLen(stage);
   const obstacles: PlacedObstacle[] = [];
   const coins: PlacedCoin[] = [];
-  const chunkIds: string[] = [];
-  let id = 1;
-  let z = stage.runway;
-  let lastBase = '';
-  const end = stage.length - 45;
-  while (true) {
-    const fresh = stage.chunks.filter((c) => c.id.replace('~m', '') !== lastBase);
-    const pool = fresh.length ? fresh : stage.chunks;
-    const total = pool.reduce((s, c) => s + (c.weight ?? 1), 0);
-    let r = rand() * total;
-    let pick = pool[0];
-    for (const c of pool) {
-      r -= c.weight ?? 1;
-      if (r <= 0) {
-        pick = c;
-        break;
-      }
-    }
-    if (z + pick.length > end) break;
-    for (const o of pick.obstacles) {
-      obstacles.push({ id: id++, kind: o.kind, lane: o.lane, z: z + o.z, def: KINDS[o.kind], hit: false, cleared: false, smashed: false, ridden: false });
-    }
-    for (const c of pick.coins) coins.push({ id: id++, lane: c.lane, z: z + c.z, y: c.y ?? 0, taken: false });
-    chunkIds.push(pick.id);
-    lastBase = pick.id.replace('~m', '');
-    z += pick.length + stage.gap[0] + rand() * (stage.gap[1] - stage.gap[0]);
+  const specials: PlacedSpecial[] = [];
+  const zones: Zone[] = [];
+  const sections: SectionMark[] = [];
+  let base = stage.runway;
+  for (const sec of stage.sections) {
+    const at = (beat: number) => base + beat * bl;
+    sections.push({ id: sec.id, title: sec.title, z: base });
+    sec.build({
+      ob: (kind, lane, beat, opts) => obstacles.push(placeObstacle(kind, lane, at(beat), opts)),
+      coins: (lane, beat, count, opts = {}) => {
+        const step = opts.step ?? 0.5;
+        for (let i = 0; i < count; i++) {
+          const f = count > 1 ? i / (count - 1) : 0.5;
+          coins.push({ id: nextId++, lane, z: at(beat + i * step), y: (opts.y ?? 0) + (opts.arc ?? 0) * Math.sin(Math.PI * f), taken: false });
+        }
+      },
+      arcOver: (lane, beat, y = 0) => {
+        for (let i = 0; i < 5; i++) {
+          const f = i / 4;
+          coins.push({ id: nextId++, lane, z: at(beat - 0.55 + i * 0.3), y: y + 1.5 * Math.sin(Math.PI * f), taken: false });
+        }
+      },
+      special: (lane, beat, y = 0.4) => specials.push({ id: nextId++, lane, z: at(beat), y, taken: false, kind: stage.specialKind }),
+      zone: (lane, fromBeat, toBeat, kind) => zones.push({ lane, from: at(fromBeat), to: at(toBeat), kind }),
+    });
+    base += sec.beats * bl;
   }
+  const bossStart = base;
+  const length = base + (stage.boss ? stage.bossBeats * bl : 0) + 20;
   obstacles.sort((a, b) => a.z - b.z);
   coins.sort((a, b) => a.z - b.z);
-  return { stage, obstacles, coins, chunkIds };
+  specials.sort((a, b) => a.z - b.z);
+  return { stage, beatLen: bl, obstacles, coins, specials, zones, sections, bossStart, length };
 }

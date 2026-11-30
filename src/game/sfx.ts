@@ -42,6 +42,18 @@ export const sfx = {
   smash: () => tone(220, 180, { type: 'square', to: 90, gain: 0.08 }),
   ready: () => [520, 780].forEach((f, i) => tone(f, 160, { type: 'sine', gain: 0.08, delay: i * 0.1 })),
   boost: () => tone(300, 500, { type: 'sawtooth', to: 1200, gain: 0.06 }),
+  stomp: () => {
+    tone(520, 90, { type: 'square', to: 200, gain: 0.08 });
+    tone(880, 120, { type: 'triangle', gain: 0.06, delay: 0.06 });
+  },
+  pose: () => [784, 988, 1175].forEach((f, i) => tone(f, 220, { type: 'sine', gain: 0.07, delay: i * 0.06 })),
+  close: () => tone(1200, 180, { type: 'sine', to: 300, gain: 0.05 }),
+  special: () => [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 200, { type: 'triangle', gain: 0.08, delay: i * 0.07 })),
+  boss: () => [196, 185, 175].forEach((f, i) => tone(f, 260, { type: 'sawtooth', gain: 0.07, delay: i * 0.22 })),
+  bossHit: () => {
+    tone(300, 300, { type: 'sawtooth', to: 80, gain: 0.1 });
+    tone(1500, 120, { type: 'square', gain: 0.04, delay: 0.05 });
+  },
   beam: () => {
     tone(200, 2600, { type: 'sine', to: 900, gain: 0.07 });
     tone(203, 2600, { type: 'sine', to: 905, gain: 0.05 });

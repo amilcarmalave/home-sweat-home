@@ -3,7 +3,8 @@ import { ActionHub, type ActionFrame } from '../input/actions';
 import { KeyboardActions } from '../input/keyboardActions';
 import { TouchActions } from '../input/touchActions';
 import type { RunnerLook } from './art';
-import { RunnerSim, TUNE, type GameEvent } from './sim';
+import { Music } from './music';
+import { RunnerSim, TUNE, type GameEvent, type WordTone } from './sim';
 import { sfx } from './sfx';
 import { World } from './world';
 
@@ -13,6 +14,7 @@ const canvas = $<HTMLCanvasElement>('gl');
 const play = $('play');
 const hud = $('hud');
 const dev = $('dev');
+const params = new URLSearchParams(location.search);
 
 // ---------- input: one hub, many adapters ----------
 const hub = new ActionHub().add(new KeyboardActions(window)).add(new TouchActions(play));
@@ -22,14 +24,22 @@ const hub = new ActionHub().add(new KeyboardActions(window)).add(new TouchAction
 // ---------- state ----------
 type Screen = 'start' | 'play' | 'paused' | 'failed' | 'finished';
 let screen: Screen = 'start';
-let look: RunnerLook = (localStorage.getItem('hsh.look') as RunnerLook | null) ?? 'man';
-const seed = Number(new URLSearchParams(location.search).get('seed')) || ((Math.random() * 1e6) | 0);
-let sim = new RunnerSim({ seed, startStage: Number(new URLSearchParams(location.search).get('stage')) || 0 });
+let look: RunnerLook = 'man';
+try {
+  look = (localStorage.getItem('hsh.look') as RunnerLook | null) ?? 'man';
+} catch {
+  /* private mode */
+}
+const startStage = Number(params.get('stage')) || 0;
+let sim = new RunnerSim({ startStage });
 const world = new World(canvas, look);
-let devOn = import.meta.env.DEV || new URLSearchParams(location.search).has('dev');
+const music = new Music();
+let devOn = import.meta.env.DEV || params.has('dev');
 dev.hidden = !devOn;
 let lastFrame: ActionFrame = hub.poll(performance.now());
 let fps = 60;
+/** Slow motion: scale and seconds left (real time). */
+let slow = { scale: 1, left: 0 };
 
 function best(): number {
   try {
@@ -47,6 +57,7 @@ function show(next: Screen) {
   $('failScreen').hidden = next !== 'failed';
   $('finishScreen').hidden = next !== 'finished';
   hud.hidden = next === 'start';
+  music.setPaused(next === 'paused' || next === 'start');
 }
 
 function pickLook(l: RunnerLook) {
@@ -64,7 +75,8 @@ pickLook(look);
 
 function startRun() {
   sfx.unlock();
-  sim = new RunnerSim({ seed: (Math.random() * 1e6) | 0 });
+  music.unlock();
+  sim = new RunnerSim({ startStage });
   world.resetStage();
   show('play');
   stageCard();
@@ -110,6 +122,8 @@ window.addEventListener('keydown', (e) => {
   } else if (e.code === 'Backquote') {
     devOn = !devOn;
     dev.hidden = !devOn;
+  } else if (e.code === 'KeyM') {
+    music.toggleMute();
   }
 });
 document.addEventListener('visibilitychange', () => {
@@ -124,6 +138,7 @@ const el = {
   stageNum: $('stageNum'),
   sizeChip: $('sizeChip'),
   hearts: $('hearts'),
+  specials: $('specials'),
   score: $('score'),
   mult: $('mult'),
   combo: $('combo'),
@@ -133,6 +148,14 @@ const el = {
   callouts: $('callouts'),
   hitFlash: $('hitFlash'),
   beamFlash: $('beamFlash'),
+  word: $('word'),
+  banner: $('banner'),
+  prompt: $('prompt'),
+  bubbles: $('bubbles'),
+  bossbar: $('bossbar'),
+  bossName: $('bossName'),
+  bossHp: $('bossHp'),
+  lines: $<HTMLCanvasElement>('lines'),
 };
 
 function stageCard() {
@@ -159,7 +182,96 @@ function callout(html: string, cls = '', dx = 0) {
   window.setTimeout(() => c.remove(), 950);
 }
 
+/** Big pop-up word in the middle of the screen. */
+let wordTimer = 0;
+function bigWord(text: string, tone: WordTone) {
+  el.word.textContent = text;
+  el.word.className = `word ${tone}`;
+  void el.word.offsetWidth;
+  el.word.classList.add('pop');
+  window.clearTimeout(wordTimer);
+  wordTimer = window.setTimeout(() => (el.word.className = 'word'), tone === 'boss' ? 1600 : 900);
+}
+
+let bannerTimer = 0;
+function banner(text: string) {
+  el.banner.textContent = text;
+  el.banner.hidden = false;
+  el.banner.classList.remove('in');
+  void el.banner.offsetWidth;
+  el.banner.classList.add('in');
+  window.clearTimeout(bannerTimer);
+  bannerTimer = window.setTimeout(() => (el.banner.hidden = true), 2200);
+}
+
+const bubbleEls = new Map<number, HTMLDivElement>();
+function renderBubbles() {
+  const seen = new Set<number>();
+  for (const b of screen === 'play' ? world.bubbles(sim) : []) {
+    seen.add(b.id);
+    let e = bubbleEls.get(b.id);
+    if (!e) {
+      e = document.createElement('div');
+      e.className = `bubble${b.boss ? ' boss' : ''}`;
+      el.bubbles.appendChild(e);
+      bubbleEls.set(b.id, e);
+    }
+    if (e.textContent !== b.text) e.textContent = b.text;
+    e.style.left = `${b.x}%`;
+    e.style.top = `${b.y}%`;
+  }
+  for (const [id, e] of bubbleEls) {
+    if (!seen.has(id)) {
+      e.remove();
+      bubbleEls.delete(id);
+    }
+  }
+}
+
+/** Arms-up prompt: a pose set piece ahead, or the boss's window. */
+function currentPrompt(): string | null {
+  if (sim.phase !== 'running') return null;
+  if (sim.boss?.prompt && !sim.boss.done) return sim.boss.prompt;
+  for (const o of sim.track.obstacles) {
+    const gap = o.z - sim.d;
+    if (gap > TUNE.poseRange) break;
+    if (gap > -0.5 && o.def.pose && !o.posed && !o.hit) return o.def.pose.prompt;
+  }
+  return null;
+}
+
+// Speed lines on boost / high speed.
+const lctx = el.lines.getContext('2d')!;
+const streaks = Array.from({ length: 70 }, () => ({ a: Math.random() * Math.PI * 2, r: Math.random(), v: 0.6 + Math.random() }));
+function renderLines(dt: number) {
+  const w = (el.lines.width = el.lines.clientWidth);
+  const h = (el.lines.height = el.lines.clientHeight);
+  const over = Math.max(0, sim.speed / sim.stage.baseSpeed - 1.05);
+  const amt = screen === 'play' && sim.phase === 'running' ? Math.min(1, (sim.boosting ? 0.8 : 0) + over * 2.5) : 0;
+  if (amt <= 0.01) return;
+  const cx = w / 2;
+  const cy = h * 0.42;
+  const R = Math.hypot(w, h) * 0.6;
+  lctx.lineCap = 'round';
+  for (const s of streaks) {
+    s.r += dt * s.v * (1.2 + amt);
+    if (s.r > 1) {
+      s.r = 0.25 + Math.random() * 0.2;
+      s.a = Math.random() * Math.PI * 2;
+    }
+    const r0 = s.r * R;
+    const r1 = r0 + R * 0.2 * amt;
+    lctx.strokeStyle = `rgba(255,255,255,${Math.min(0.85, 0.75 * amt * (0.4 + s.r))})`;
+    lctx.lineWidth = 2 + s.r * 4;
+    lctx.beginPath();
+    lctx.moveTo(cx + Math.cos(s.a) * r0, cy + Math.sin(s.a) * r0);
+    lctx.lineTo(cx + Math.cos(s.a) * r1, cy + Math.sin(s.a) * r1);
+    lctx.stroke();
+  }
+}
+
 let lastHearts = -1;
+let lastSpecials = '';
 function renderHud() {
   const s = sim.stage;
   el.prog.style.width = `${(sim.progress * 100).toFixed(1)}%`;
@@ -171,6 +283,11 @@ function renderHud() {
     lastHearts = sim.hearts;
     el.hearts.innerHTML = Array.from({ length: TUNE.hearts }, (_, i) => `<span class="${i < sim.hearts ? '' : 'lost'}">❤️</span>`).join('');
   }
+  const sp = `${s.specialKind === 'parcel' ? '📦' : '🧦'} ${sim.specials}/${sim.specialsTotal}`;
+  if (sp !== lastSpecials) {
+    lastSpecials = sp;
+    el.specials.textContent = sp;
+  }
   el.score.textContent = Math.round(sim.score).toLocaleString();
   el.mult.textContent = `×${sim.mult.toFixed(1)}`;
   el.combo.textContent = sim.combo > 1 ? `combo ${sim.combo}` : '';
@@ -179,12 +296,21 @@ function renderHud() {
   el.boost.classList.toggle('on', sim.boosting);
   el.countdown.textContent = sim.phase === 'countdown' ? String(Math.ceil(TUNE.countdown - sim.phaseTime)) : '';
   el.hitFlash.style.opacity = String(world.hitAmount * 0.8);
-  // Beam: white-out around the size switch.
   const bt = world.beamTime;
   let white = 0;
   if (sim.phase === 'beam' && bt >= 0) white = Math.max(0, Math.min(1, (bt - 3.0) / 1.0));
   else if (sim.stageIndex > 0 && sim.phase === 'running' && sim.phaseTime < 0.8 && bt >= 0) white = 1 - sim.phaseTime / 0.8;
   el.beamFlash.style.opacity = String(white);
+  const prompt = currentPrompt();
+  el.prompt.hidden = !prompt;
+  if (prompt) el.prompt.innerHTML = `${prompt} <em>${prompt.startsWith('JUMP') ? 'Space · swipe up' : 'Shift · tap'}</em>`;
+  const b = sim.boss;
+  el.bossbar.hidden = !b || (b.done && !b.won);
+  if (b) {
+    el.bossName.textContent = b.name;
+    el.bossHp.innerHTML = Array.from({ length: b.maxHp }, (_, i) => `<i class="${i < b.hp ? 'on' : ''}"></i>`).join('');
+  }
+  renderBubbles();
 }
 
 function renderDev(dt: number) {
@@ -195,12 +321,14 @@ function renderDev(dt: number) {
     .slice(-6)
     .map((e) => `${e.action}·${e.source}`)
     .join(' ');
+  const b = sim.boss as (typeof sim.boss & { state?: string; gap?: number }) | null;
   dev.textContent = [
-    `fps ${fps.toFixed(0)}  screen ${screen}  phase ${sim.phase} ${sim.phaseTime.toFixed(1)}s`,
-    `stage ${sim.stage.id}  d ${sim.d.toFixed(1)}/${sim.stage.length}  v ${sim.speed.toFixed(1)} m/s`,
+    `fps ${fps.toFixed(0)}  screen ${screen}  phase ${sim.phase} ${sim.phaseTime.toFixed(1)}s  slow ${slow.left > 0 ? slow.scale : 1}`,
+    `stage ${sim.stage.id}  d ${sim.d.toFixed(1)}/${sim.track.length.toFixed(0)}  beat ${sim.beat.toFixed(1)}  v ${sim.speed.toFixed(1)} m/s  music ${music.intensity}${music.muted ? ' (muted)' : ''}`,
     `lane ${sim.lane}  x ${sim.x.toFixed(2)}  y ${sim.y.toFixed(2)}  vy ${sim.vy.toFixed(1)}  ${sim.grounded ? 'ground' : 'air'}${sim.groundH ? ` on ${sim.groundH}` : ''}`,
     `crouch ${sim.crouching ? sim.duckT.toFixed(2) : '-'}  held ${f.crouchHeld}  effort in ${f.effort.toFixed(2)} / ${sim.effort.toFixed(2)}`,
     `boost ${(sim.boost * 100).toFixed(0)}%${sim.boosting ? ` ON ${sim.boostT.toFixed(1)}s` : ''}  combo ${sim.combo} ×${sim.mult.toFixed(2)}  ♥${sim.hearts}  inv ${sim.invulnT.toFixed(1)}`,
+    `boss ${b ? `${b.name} hp ${b.hp} ${b.state ?? ''} gap ${b.gap?.toFixed(1) ?? '-'}` : sim.inBoss ? 'done' : `in ${(sim.track.bossStart - sim.d).toFixed(0)} m`}  close calls ${sim.closeCalls}`,
     `sources ${hub.sourceIds.join('+')}  lane abs ${f.lane ?? '-'}  tracked ${f.tracked}`,
     `actions ${log || '-'}`,
   ].join('\n');
@@ -212,6 +340,12 @@ function feedback(events: GameEvent[]) {
     switch (e.type) {
       case 'coin':
         sfx.coin(sim.combo);
+        world.sparkle(e.lane, e.z, e.y);
+        break;
+      case 'special':
+        sfx.special();
+        world.sparkle(e.lane, e.z, e.y, true);
+        callout(`${e.name} <em>+${e.points}</em>`);
         break;
       case 'clear':
         callout(`<em>+${e.points}</em>`, 'small', 6);
@@ -223,6 +357,39 @@ function feedback(events: GameEvent[]) {
       case 'smash':
         callout(`${e.label} <em>+${e.points}</em>`);
         sfx.smash();
+        world.stompBurst(sim);
+        break;
+      case 'stomp':
+        callout(`${e.label} <em>+${e.points}</em>`);
+        sfx.stomp();
+        world.stompBurst(sim);
+        break;
+      case 'pose':
+        callout(`<em>+${e.points}</em>`);
+        sfx.pose();
+        break;
+      case 'close':
+        callout(`${e.label} <em>+${e.points}</em>`);
+        sfx.close();
+        break;
+      case 'word':
+        bigWord(e.text, e.tone);
+        break;
+      case 'slowmo':
+        slow = { scale: e.scale, left: e.seconds };
+        break;
+      case 'section':
+        banner(e.title);
+        break;
+      case 'bossStart':
+        sfx.boss();
+        break;
+      case 'bossHit':
+        sfx.bossHit();
+        world.onHit();
+        break;
+      case 'bossEnd':
+        if (e.won) sfx.special();
         break;
       case 'hit':
         world.onHit();
@@ -243,13 +410,13 @@ function feedback(events: GameEvent[]) {
       case 'beam':
         world.onBeam();
         sfx.beam();
-        callout('INCOMING SAUCER');
+        bigWord('INCOMING SAUCER', 'boss');
         break;
       case 'stage':
         if (e.index > 0) {
           window.setTimeout(() => {
             stageCard();
-            callout('SHRUNK! <em>1/30 scale</em>');
+            bigWord('SHRUNK! 1/30', 'great');
           }, 200);
         }
         break;
@@ -271,8 +438,10 @@ function feedback(events: GameEvent[]) {
           $('finBest').textContent = b.toLocaleString();
           $('finCoins').textContent = String(sim.coins);
           $('finCombo').textContent = String(sim.bestCombo);
+          $('finClose').textContent = String(sim.closeCalls);
+          $('finBosses').textContent = `${sim.bossesBeaten}/2`;
           show('finished');
-        }, 1200);
+        }, 1400);
         break;
       }
     }
@@ -297,12 +466,19 @@ function frame(now: number) {
 function advance(dt: number, now: number) {
   lastFrame = hub.poll(now);
   const running = screen === 'play' || screen === 'failed' || screen === 'finished';
-  if (running) {
-    sim.step(dt, lastFrame);
-    feedback(sim.drainEvents());
+  let simDt = dt;
+  if (slow.left > 0) {
+    slow.left -= dt;
+    simDt = dt * slow.scale;
   }
-  world.render(sim, dt, !running);
+  if (running) {
+    sim.step(simDt, lastFrame);
+    feedback(sim.drainEvents());
+    if (screen === 'play') music.update(sim);
+  }
+  world.render(sim, simDt, !running);
   if (screen !== 'start') renderHud();
+  renderLines(simDt);
   renderDev(dt);
 }
 show('start');
@@ -317,6 +493,7 @@ requestAnimationFrame(frame);
     return screen;
   },
   hub,
+  music,
   /**
    * Debug: run `frames` frames of 1/60 s right now (works while the tab is
    * hidden). `each` runs before every frame, e.g. to dispatch key events.

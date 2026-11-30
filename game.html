@@ -9,12 +9,18 @@
   </head>
   <body>
     <div id="play"><canvas id="gl"></canvas></div>
+    <canvas id="lines" aria-hidden="true"></canvas>
 
     <div id="hud" hidden>
       <div class="progress"><i id="prog"></i></div>
       <div class="chip tl"><span id="stageName">RESIDENTIAL</span><span class="y" id="stageNum">1/2</span></div>
       <div class="chip sz out" id="sizeChip">FULL SIZE</div>
-      <div class="hearts" id="hearts"></div>
+      <div class="lefty"><div class="hearts" id="hearts"></div><div class="specials" id="specials"></div></div>
+      <div class="bossbar" id="bossbar" hidden><b id="bossName">Boss</b><span id="bossHp"></span></div>
+      <div class="banner" id="banner" hidden></div>
+      <div id="bubbles"></div>
+      <div class="word" id="word"></div>
+      <div class="prompt" id="prompt" hidden></div>
       <div class="chip tr">
         <span class="score" id="score">0</span>
         <span class="mult" id="mult">×1</span>
@@ -36,15 +42,16 @@
       <div class="card">
         <p class="eyebrow">Home Sweat Home · first build</p>
         <h1>Out the door,<br />into the beam.</h1>
-        <p class="lede">Residential Street at full size, then a saucer shrinks you into a Living Room at 1/30 scale. Dodge, jump, crouch, grab coins, fill the boost.</p>
+        <p class="lede">Residential Street at full size: vans, salesmen, phone zombies, and a man in a golf cart with a clipboard. Then a saucer shrinks you into a Living Room at 1/30 scale, where the Smart TV is waiting.</p>
         <div class="pick" role="radiogroup" aria-label="Runner">
           <button class="who" data-look="man" aria-pressed="true"><i style="background: #2f6fb0"></i>Runner 1<small>blue tee</small></button>
           <button class="who" data-look="woman" aria-pressed="false"><i style="background: #e8664f"></i>Runner 2<small>coral tank</small></button>
         </div>
         <button class="go" id="startBtn">Start run</button>
         <div class="controls">
-          <div><b>Keyboard</b> ← → / A D lanes · ↑ W Space jump · ↓ S crouch · Shift boost · hold R run in place · P / Esc pause</div>
-          <div><b>Phone</b> swipe ← → lanes · swipe ↑ jump · swipe ↓ crouch (hold to keep low) · tap boost</div>
+          <div><b>Keyboard</b> ← → / A D lanes · ↑ W Space jump · ↓ S crouch · Shift boost / arms up · hold R run in place · P / Esc pause · M music</div>
+          <div><b>Phone</b> swipe ← → lanes · swipe ↑ jump · swipe ↓ crouch (hold to keep low) · tap boost / arms up</div>
+          <div><b>Tips</b> jump on roofs and phone zombies · decline the Cold Brew pitch with arms up · three lost parcels and three lost socks to find</div>
         </div>
       </div>
     </section>
@@ -69,13 +76,15 @@
 
     <section class="screen" id="finishScreen" hidden>
       <div class="card small">
-        <p class="eyebrow">Smart TV ahead: boss coming in a later build</p>
+        <p class="eyebrow">Street and living room cleared</p>
         <h2>You made it across the rug</h2>
         <dl class="stats">
           <div><dt>Score</dt><dd id="finScore">0</dd></div>
           <div><dt>Best</dt><dd id="finBest">0</dd></div>
           <div><dt>Coins &amp; caps</dt><dd id="finCoins">0</dd></div>
           <div><dt>Best combo</dt><dd id="finCombo">0</dd></div>
+          <div><dt>Close calls</dt><dd id="finClose">0</dd></div>
+          <div><dt>Bosses beaten</dt><dd id="finBosses">0/2</dd></div>
         </dl>
         <button class="go" id="againBtn">Run again</button>
       </div>
