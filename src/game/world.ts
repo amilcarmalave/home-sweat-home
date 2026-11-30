@@ -713,6 +713,19 @@ function kitchenEnv(track: Track, petDoor: boolean): Env {
       }
     }
   }
+  // Crumbs of a giant breakfast on the floor beside the lanes, at your eye level.
+  const dropped: [string, number][] = [['food/apple', 3], ['food/donut-sprinkles', 2.2], ['food/carton', 7], ['food/cookie-chocolate', 0.9], ['food/soda-bottle', 9], ['food/banana', 2.4], ['food/cup-coffee', 5], ['food/pizza-box', 1.2]];
+  if (hasModel('food/apple')) {
+    for (let z = 22, i = 0; z < L - 80; z += 16 + (i % 3) * 7, i++) {
+      const [key, h] = dropped[(i * 5) % dropped.length];
+      const side = (i * 7) % 3 === 0 ? 1 : -1;
+      const m = model(key, { h, anchor: 'center' });
+      if (!m) continue;
+      m.position.set(side * (9.5 + ((i * 13) % 7)), 0, -z);
+      m.rotation.y = i * 1.3;
+      g.add(m);
+    }
+  }
   const kettle = std('#c0392b', 0.25, { metalness: 0.4 });
   const fruit = [std('#e74c3c', 0.5), std('#f1c40f', 0.5), std('#27ae60', 0.5)];
   for (let z = 40, i = 0; z < L - 80; z += 90, i++) {
@@ -886,6 +899,10 @@ export class World {
   private envKey = '';
   private live = new Map<number, Live>();
   private runner: Runner;
+  /** Footfalls so far, for footstep sounds. */
+  get strides() {
+    return this.runner.strides;
+  }
   private ufo = makeUfo();
   private sparkles = new Sparkles();
   private cart: THREE.Group | null = null;

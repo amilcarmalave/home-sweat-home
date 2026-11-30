@@ -700,7 +700,15 @@ function frame(now: number) {
   requestAnimationFrame(frame);
 }
 
+let lastStrides = 0;
+function footsteps() {
+  const n = world.strides;
+  if (n !== lastStrides && screen === 'play') sfx.step(sim.stage.setting === 'indoor');
+  lastStrides = n;
+}
+
 function advance(dt: number, now: number) {
+  footsteps();
   lastFrame = hub.poll(now);
   noteInput(lastFrame);
   const running = screen === 'play' || screen === 'finished' || screen === 'over';

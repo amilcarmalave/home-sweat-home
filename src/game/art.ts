@@ -244,6 +244,8 @@ export type RunnerLook = 'man' | 'woman';
 export interface Runner {
   root: THREE.Group;
   body: THREE.Group;
+  /** Footfalls so far (grounded, running strides); the game plays a step on each. */
+  readonly strides: number;
   /** Advance the run cycle and pose. */
   animate(dt: number, s: { speed: number; grounded: boolean; crouching: boolean; vy: number; grinding?: boolean; stumble?: number }): void;
 }
@@ -363,12 +365,18 @@ export function makeRunner(look: RunnerLook): Runner {
   body.rotation.y = 0;
   let phase = 0;
   let slide = 0;
+  let strides = 0;
 
   return {
     root,
     body,
+    get strides() {
+      return strides;
+    },
     animate(dt, s) {
+      const before = Math.floor(phase / Math.PI);
       phase += dt * (4 + s.speed * 0.55);
+      if (s.speed > 0 && s.grounded && !s.crouching && !s.grinding && Math.floor(phase / Math.PI) !== before) strides++;
       const target = s.crouching ? 1 : 0;
       slide += (target - slide) * Math.min(1, dt * 18);
       const air = !s.grounded;
