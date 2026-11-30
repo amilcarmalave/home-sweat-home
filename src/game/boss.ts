@@ -6,6 +6,12 @@ import type { RunnerSim } from './sim';
  * obstacles), talks to the sim through its public hooks, and never blocks the
  * stage from ending: if you don't beat it, it leaves at the end of the arena.
  */
+/** An on-screen cue: what to do, and which move does it (the HUD names the control for the input in use). */
+export interface Prompt {
+  action: 'jump' | 'arms' | null;
+  text: string;
+}
+
 export interface Boss {
   readonly kind: BossKind;
   readonly name: string;
@@ -14,7 +20,7 @@ export interface Boss {
   done: boolean;
   won: boolean;
   /** Big HUD prompt while a window is open (e.g. Skip Intro). */
-  prompt: string | null;
+  prompt: Prompt | null;
   /** Speech bubble text, for the renderer. */
   say: string | null;
   update(sim: RunnerSim, dt: number): void;
@@ -43,8 +49,10 @@ export class SalesmanBoss implements Boss {
   readonly maxHp = 3;
   done = false;
   won = false;
-  prompt: string | null = null;
+  prompt: Prompt | null = null;
   say: string | null = null;
+  /** Closing speed while easing into the player's jump, m/s. */
+  private assist = 0;
   state: 'enter' | 'lead' | 'pitch' | 'slow' | 'zoom' | 'defeated' | 'gone' = 'enter';
   t = 0;
   /** Cart rear relative to the runner, m. */
@@ -109,20 +117,28 @@ export class SalesmanBoss implements Boss {
       case 'pitch':
         // Telegraph: pull into your lane and slow down. Jump on the clipboard!
         this.say = 'WAIT! One more offer!';
-        this.prompt = 'JUMP on the clipboard!';
+        this.prompt = { action: null, text: 'Get behind the cart…' };
         this.gap += (14 - this.gap) * Math.min(1, dt * 2);
         if (this.t > 1.0) {
           this.go('slow');
           this.bumped = false;
+          this.assist = 0;
         }
         break;
       case 'slow': {
-        this.gap -= 6.5 * dt;
+        const inLane = Math.abs(sim.x - this.x) < 1.1;
+        // Cue the jump only when it will land; then ease the cart under the jump, so any
+        // normal jump from a few metres out comes down on the clipboard.
+        this.prompt = this.gap < 7 ? { action: 'jump', text: 'Stomp the clipboard!' } : { action: null, text: 'Get behind the cart…' };
+        if (!this.assist && inLane && this.gap < 8 && this.gap > 0.4 && sim.time - sim.lastJumpT < 0.05) {
+          this.assist = Math.max(6.5, Math.min(22, (this.gap - 0.2) / 0.38));
+        }
+        if (this.assist && sim.grounded && sim.time - sim.lastJumpT > 0.2) this.assist = 0;
+        this.gap -= (this.assist || 6.5) * dt;
         const rear = sim.d + this.gap;
-        const inLane = Math.abs(sim.x - this.x) < 0.9;
-        const overlap = sim.d + 0.3 > rear - 0.7 && sim.d - 0.3 < rear + SalesmanBoss.cartLen;
+        const overlap = sim.d + 0.3 > rear - 0.9 && sim.d - 0.3 < rear + SalesmanBoss.cartLen;
         if (inLane && overlap) {
-          if (sim.y >= SalesmanBoss.clipTop - 0.4) {
+          if (!sim.grounded || sim.y >= 0.4) {
             this.hp--;
             sim.bounce();
             const p = sim.award(200);
@@ -187,7 +203,7 @@ export class SmartTvBoss implements Boss {
   readonly maxHp = 3;
   done = false;
   won = false;
-  prompt: string | null = null;
+  prompt: Prompt | null = null;
   say: string | null = null;
   state: 'intro' | 'fire' | 'cooldown' | 'skip' | 'defeated' | 'gone' = 'intro';
   t = 0;
@@ -269,7 +285,7 @@ export class SmartTvBoss implements Boss {
         break;
       case 'skip':
         this.screen = 'SKIP INTRO ▸';
-        this.prompt = 'ARMS UP to SKIP INTRO';
+        this.prompt = { action: 'arms', text: 'Skip Intro' };
         if (this.t > 3.0) {
           this.prompt = null;
           sim.word('AUTOPLAYING…', 'bad');

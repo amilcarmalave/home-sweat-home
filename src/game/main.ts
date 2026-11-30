@@ -3,6 +3,7 @@ import { ActionHub, type ActionFrame } from '../input/actions';
 import { KeyboardActions } from '../input/keyboardActions';
 import { TouchActions } from '../input/touchActions';
 import type { RunnerLook } from './art';
+import type { Prompt } from './boss';
 import { Music } from './music';
 import { RunnerSim, TUNE, type GameEvent, type WordTone } from './sim';
 import { sfx } from './sfx';
@@ -38,6 +39,24 @@ let devOn = import.meta.env.DEV || params.has('dev');
 dev.hidden = !devOn;
 let lastFrame: ActionFrame = hub.poll(performance.now());
 let fps = 60;
+/** The input the player used last: hints name only its controls. */
+type InputKind = 'keyboard' | 'touch' | 'camera';
+let inputKind: InputKind = matchMedia('(pointer: coarse)').matches ? 'touch' : 'keyboard';
+const CONTROLS: Record<InputKind, Record<'jump' | 'arms' | 'boost', string>> = {
+  keyboard: { jump: 'Space', arms: 'Shift', boost: 'Shift' },
+  touch: { jump: 'Swipe up', arms: 'Tap', boost: 'Tap' },
+  camera: { jump: 'Jump', arms: 'Arms up', boost: 'Arms up' },
+};
+const control = (a: 'jump' | 'arms' | 'boost') => CONTROLS[inputKind][a];
+function noteInput(f: ActionFrame) {
+  const src = f.events[f.events.length - 1]?.source;
+  if (!src) return;
+  const kind: InputKind = src === 'keyboard' ? 'keyboard' : src === 'touch' ? 'touch' : 'camera';
+  if (kind !== inputKind) {
+    inputKind = kind;
+    $('boostHint').textContent = control('boost').toUpperCase();
+  }
+}
 /** Slow motion: scale and seconds left (real time). */
 let slow = { scale: 1, left: 0 };
 
@@ -229,15 +248,21 @@ function renderBubbles() {
 }
 
 /** Arms-up prompt: a pose set piece ahead, or the boss's window. */
-function currentPrompt(): string | null {
+function currentPrompt(): Prompt | null {
   if (sim.phase !== 'running') return null;
   if (sim.boss?.prompt && !sim.boss.done) return sim.boss.prompt;
   for (const o of sim.track.obstacles) {
     const gap = o.z - sim.d;
     if (gap > TUNE.poseRange) break;
-    if (gap > -0.5 && o.def.pose && !o.posed && !o.hit) return o.def.pose.prompt;
+    if (gap > -0.5 && o.def.pose && !o.posed && !o.hit) return { action: 'arms', text: o.def.pose.prompt };
   }
   return null;
+}
+
+function promptHtml(p: Prompt): string {
+  if (!p.action) return p.text;
+  const c = control(p.action);
+  return inputKind === 'keyboard' ? `Press <kbd>${c}</kbd> ${p.text}` : `<b>${c.toUpperCase()}</b> ${p.text}`;
 }
 
 // Speed lines on boost / high speed.
@@ -303,7 +328,10 @@ function renderHud() {
   el.beamFlash.style.opacity = String(white);
   const prompt = currentPrompt();
   el.prompt.hidden = !prompt;
-  if (prompt) el.prompt.innerHTML = `${prompt} <em>${prompt.startsWith('JUMP') ? 'Space · swipe up' : 'Shift · tap'}</em>`;
+  if (prompt) {
+    const html = promptHtml(prompt);
+    if (el.prompt.innerHTML !== html) el.prompt.innerHTML = html;
+  }
   const b = sim.boss;
   el.bossbar.hidden = !b || (b.done && !b.won);
   if (b) {
@@ -401,7 +429,7 @@ function feedback(events: GameEvent[]) {
         sfx.jump();
         break;
       case 'boostReady':
-        callout('BOOST READY · <em>Shift / tap</em>');
+        callout(`BOOST READY · <em>${control('boost')}</em>`);
         sfx.ready();
         break;
       case 'boostStart':
@@ -465,6 +493,7 @@ function frame(now: number) {
 
 function advance(dt: number, now: number) {
   lastFrame = hub.poll(now);
+  noteInput(lastFrame);
   const running = screen === 'play' || screen === 'failed' || screen === 'finished';
   let simDt = dt;
   if (slow.left > 0) {
@@ -482,6 +511,7 @@ function advance(dt: number, now: number) {
   renderDev(dt);
 }
 show('start');
+$('boostHint').textContent = control('boost').toUpperCase();
 requestAnimationFrame(frame);
 
 // Handy in the console / for automated checks.

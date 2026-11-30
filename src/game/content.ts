@@ -34,6 +34,7 @@ export interface ObstacleKind {
   /** Land on it from above: bounce, knock it over, bonus. */
   stomp?: { points: number; label: string };
   /** Arms up (the boost action) while it's ahead clears it. */
+  /** `prompt` is the goal; the HUD adds the control (Shift / tap / arms up). */
   pose?: { points: number; label: string; prompt: string };
   enter?: Entrance;
   /** Short slow-motion when you come off it after a ride. */
@@ -59,7 +60,7 @@ export const KINDS = {
   },
   evangelist: {
     type: 'block', len: 0.8, top: 2.0, label: 'Cold Brew evangelist',
-    pose: { points: 150, label: "NO THANKS, I'M DECAF", prompt: 'ARMS UP to decline' },
+    pose: { points: 150, label: "NO THANKS, I'M DECAF", prompt: 'Decline the pamphlet' },
     bubble: ['Have you heard the Good Brew?', 'Cold Brew saves!', 'Just one pamphlet!'],
   },
   zombie: {

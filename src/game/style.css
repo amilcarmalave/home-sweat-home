@@ -398,6 +398,15 @@ body {
     transform: translateX(-50%) scale(1.07);
   }
 }
+.prompt kbd {
+  font: inherit;
+  font-family: var(--mono);
+  background: #1f1600;
+  color: var(--gold);
+  border-radius: 6px;
+  padding: 0 0.35em;
+  margin: 0 0.15em;
+}
 .prompt em {
   font-style: normal;
   font-size: 0.6em;
@@ -647,7 +656,16 @@ body {
     font-size: 17px;
     bottom: calc(26% + env(safe-area-inset-bottom));
   }
-  .prompt em {
+  .prompt kbd {
+  font: inherit;
+  font-family: var(--mono);
+  background: #1f1600;
+  color: var(--gold);
+  border-radius: 6px;
+  padding: 0 0.35em;
+  margin: 0 0.15em;
+}
+.prompt em {
     display: block;
     margin: 0;
   }

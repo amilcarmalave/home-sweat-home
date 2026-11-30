@@ -192,13 +192,14 @@ describe('bosses', () => {
     runUntil(sim, sim.track.bossStart + 1);
     const boss = sim.boss as SalesmanBoss;
     expect(boss).toBeInstanceOf(SalesmanBoss);
-    // Bot: stay in the cart's lane during the pitch; jump when the clipboard is ~3 m away.
+    // Bot: stay in the cart's lane during the pitch; jump the moment the JUMP cue shows
+    // (a normal jump, no timing skill: the cart eases under it).
     const ev = runUntil(sim, sim.track.length, (s) => {
       const acts: GameAction[] = [];
       if (boss.state === 'pitch' || boss.state === 'slow') {
         if (boss.lane < s.lane) acts.push('laneLeft');
         if (boss.lane > s.lane) acts.push('laneRight');
-        if (boss.state === 'slow' && boss.gap < 3.6 && boss.gap > 1.5 && s.grounded) acts.push('jump');
+        if (boss.prompt?.action === 'jump' && s.grounded) acts.push('jump');
       } else {
         // Dodge brochures: stay out of the cart's lane.
         if (boss.lane === s.lane) acts.push(s.lane < 1 ? 'laneRight' : 'laneLeft');

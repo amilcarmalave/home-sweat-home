@@ -116,7 +116,7 @@ export class RunnerSim {
   time = 0;
   closeCalls = 0;
   bossesBeaten = 0;
-  private lastJumpT = -9;
+  lastJumpT = -9;
   private lastDuckT = -9;
   private leftLane: Lane | null = null;
   private leftAt = -9;
