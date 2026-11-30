@@ -22,6 +22,8 @@ export const TUNE = {
   magnetHalfWidth: 3.4,
   /** A second stumble within this many seconds of the first = caught. */
   catchWindow: 5,
+  /** Seconds after a boss falls for its mask to come off, before the stage moves on. */
+  revealTime: 3.6,
   /** Movers appear this many seconds before they meet you; they're announced at warnTime. */
   moverLead: 3.6,
   warnTime: 1.7,
@@ -92,8 +94,10 @@ export type GameEvent =
 export interface SimOptions {
   stages?: StageDef[];
   startStage?: number;
-  /** Endless mode: deals the n-th place on demand, forever. */
+  /** Deals the n-th place on demand, forever (endless and story). */
   director?: (n: number) => StageDef;
+  /** Getting caught never ends the run (story, challenge). */
+  forgiving?: boolean;
 }
 
 type Obs = PlacedObstacle & { contactT?: number; close?: boolean };
@@ -143,8 +147,8 @@ export class RunnerSim {
   get paceMult(): number {
     const min = this.runTime / 60;
     const base = Math.min(TUNE.paceCap, min * TUNE.pacePerMin);
-    // Endless runs keep climbing after minute 10 (+1.5 %/min, to +40 % in all).
-    return 1 + (this.endless ? Math.min(0.4, base + Math.max(0, min - 10) * 0.015) : base);
+    // Unlimited runs keep climbing after minute 10 (+1.5 %/min, to +40 % in all).
+    return 1 + (this.unlimited ? Math.min(0.4, base + Math.max(0, min - 10) * 0.015) : base);
   }
 
   /** The active power-up and its seconds left. */
@@ -202,14 +206,21 @@ export class RunnerSim {
   readonly actionLog: GameActionEvent[] = [];
 
   readonly director?: (n: number) => StageDef;
+  readonly forgiving: boolean;
 
   /** Endless: getting caught ends the run (you may keep going, for a price). */
   get endless(): boolean {
+    return !!this.director && !this.forgiving;
+  }
+
+  /** The run goes on forever (endless or story). */
+  get unlimited(): boolean {
     return !!this.director;
   }
 
   constructor(opts: SimOptions = {}) {
     this.director = opts.director;
+    this.forgiving = !!opts.forgiving;
     this.stages = opts.director ? [] : opts.stages ?? STAGES;
     this.loadStage(opts.startStage ?? 0);
     this.phase = 'countdown';
@@ -548,6 +559,11 @@ export class RunnerSim {
     this.moveSideways(dt);
     this.moveObstacles(dt);
     this.boss?.update(this, dt);
+    if (this.boss?.done && this.inBoss) {
+      this.bossOverT += dt;
+      // Give the reveal ~3.5 s (a loss just a moment), then close the arena: no empty running.
+      if (this.bossOverT > (this.boss.won ? TUNE.revealTime : 1.2)) this.closeArena();
+    } else this.bossOverT = 0;
 
     // Duck: held crouch keeps it going.
     if (this.duckT > 0) {
@@ -929,6 +945,30 @@ export class RunnerSim {
       this.grindT += dt;
       this.speed += dt * 2;
     }
+  }
+
+  private bossOverT = 0;
+
+  /** End the boss arena here: everything after it moves up to just ahead of you. */
+  private closeArena() {
+    const t = this.track;
+    const from = t.bossEnd;
+    const to = this.d + 8;
+    const delta = from - to;
+    if (delta <= 0) return;
+    const shift = <T extends { z: number }>(list: T[]) => list.forEach((o) => o.z >= from - 0.01 && (o.z -= delta));
+    shift(t.obstacles);
+    shift(t.coins);
+    shift(t.specials);
+    shift(t.powers);
+    shift(t.sections);
+    for (const o of t.movers) if (o.meet! >= from) o.meet! -= delta;
+    for (const c of t.moverCoins) if (c.meet! >= from) c.meet! -= delta;
+    for (const z of t.zones) if (z.from >= from) (z.from -= delta), (z.to -= delta);
+    // Leftover boss projectiles and pieces go too.
+    this.dyn = this.dyn.filter((o) => o.z < this.d + 2 || o.meet !== undefined);
+    t.bossEnd = to;
+    t.length -= delta;
   }
 
   /** Seconds the current transition takes. */

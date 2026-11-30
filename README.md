@@ -13,7 +13,7 @@ npm run deploy   # publish to GitHub Pages (gh-pages branch)
 
 Open **game.html** (from the dev server, or the Pages site), pick a runner, then:
 
-- **Story: The Invasion** (main): every modern annoyance turns out to be alien tech. You pop a Grabber on your morning jog and Agent Monday and Agent Friday draft you. Five chapters (Morning Jog, Shrunk!, Downtown Under Siege, Snack Heist, Home Stretch), each with a goal (pop the Grabbers, rescue the neighbours), the agents on the radio, and a boss whose mask comes off. Getting caught costs points, never the story.
+- **Story: The Invasion** (main): every modern annoyance turns out to be alien tech. You pop a Grabber on your morning jog and Agent Monday and Agent Friday draft you. Five chapters (Morning Jog, Shrunk!, Downtown Under Siege, Snack Heist, Home Stretch), about 20 minutes, each with a goal (pop the Grabbers, rescue the neighbours), the agents on the radio, and a boss whose mask comes off. Then it never ends: the invasion returns in waves, harder each time. Getting caught costs points, never the story; pause → End run to see your score.
 - **Invasion: Endless**: streets and shrunk-down rooms rotate forever (Residential Street → beamed into the Living Room → out the pet door to Downtown → the Kitchen → …), a boss every third place, and it keeps getting harder. Getting caught ends the run; you can pay 20% of your score to keep going.
 - **20-minute challenge**: a fixed workout (warm-up, five places, five bosses, victory lap) with no game over.
 

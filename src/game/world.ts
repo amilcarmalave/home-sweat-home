@@ -1070,7 +1070,7 @@ export class World {
       this.mother.rotation.y = this.time * 0.15;
     }
     // The salesman's face comes off.
-    if (ch?.reveal && this.cart && sim.boss instanceof SalesmanBoss && sim.boss.won && !this.revealed) {
+    if (this.cart && sim.boss instanceof SalesmanBoss && sim.boss.won && !this.revealed) {
       this.revealed = true;
       const s = this.cart.userData.salesman as THREE.Object3D;
       s.traverse((m) => {
@@ -1081,7 +1081,7 @@ export class World {
       head.scale.setScalar(1.3);
       s.add(head);
     }
-    if (!ch) this.revealed = false;
+
   }
 
   /** Swing the mallet. */
@@ -1333,6 +1333,11 @@ export class World {
         l.obj.rotation.z = l.goneT * 6;
         l.obj.rotation.x = l.goneT * 4;
       }
+    } else if (o.hit && u.alien) {
+      // Bumped into you: it falls flat, antennae twitching.
+      l.goneT += dt;
+      const a = u.alien as THREE.Object3D;
+      a.rotation.x = Math.max(-Math.PI / 2, a.rotation.x - dt * 7);
     } else if (o.hit) {
       l.goneT += dt;
       l.obj.rotation.z = Math.sin(l.goneT * 30) * 0.08 * Math.max(0, 1 - l.goneT * 2);
@@ -1371,8 +1376,15 @@ export class World {
         (body.userData.hinge as THREE.Group).position.x = b.doorSide > 0 ? 1.0 : -1.0;
         (body.userData.hinge as THREE.Group).children.forEach((c) => (c.position.x = (b.doorSide > 0 ? -1 : 1) * Math.abs(c.position.x)));
         (body.userData.hinge as THREE.Group).rotation.y = b.doorSide * b.door * 1.45;
+        const res = body.userData.resident as THREE.Object3D | undefined;
+        if (res) {
+          res.visible = b.won;
+          res.rotation.z = Math.sin(this.time * 4) * 0.2;
+        }
       } else if (b instanceof BillsBoss) {
         body.position.set(b.x, 0.6 + Math.abs(Math.sin(this.time * 7)) * 0.15, -sim.d + b.behind);
+        // Chasing from behind they face your back; paid off and ahead of you, they turn round.
+        body.rotation.y = b.behind < 0 ? Math.PI : 0;
         body.visible = b.behind < 40;
       }
     }
@@ -1518,6 +1530,7 @@ export class World {
         crouching: sim.crouching,
         vy: sim.vy,
         grinding: sim.grinding,
+        stumble: sim.stumbleT / TUNE.stumble,
       });
       if (sim.grinding && Math.random() < 0.7) this.sparkles.burst(new THREE.Vector3(sim.x, sim.y + 0.05, -d + 0.2), 2, '#ffb347', 2.5);
     }

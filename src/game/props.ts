@@ -1143,10 +1143,31 @@ export class TvScreen {
     this.text = key;
     const g = this.canvas.getContext('2d')!;
     const skip = text.startsWith('SKIP');
-    g.fillStyle = text ? (skip ? '#0b2a12' : '#0d1a3a') : '#050506';
+    g.fillStyle = text === '@alien' ? '#0a1a10' : text ? (skip ? '#0b2a12' : '#0d1a3a') : '#050506';
     g.fillRect(0, 0, 1024, 576);
     this.texture.needsUpdate = true;
     if (!text) return;
+    if (text === '@alien') {
+      // The mask is off: a Grabber, caught on its own camera.
+      g.fillStyle = '#9fb8a8';
+      g.beginPath();
+      g.ellipse(512, 270, 170, 210, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#0a0a0c';
+      for (const s of [-1, 1]) {
+        g.beginPath();
+        g.ellipse(512 + s * 75, 250, 70, 38, s * 0.5, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.beginPath();
+      g.ellipse(512, 380, 24, 30, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#7dffa0';
+      g.font = '900 52px "Segoe UI", system-ui, sans-serif';
+      g.textAlign = 'center';
+      g.fillText('…HELLO, EARTHLING', 512, 540);
+      return;
+    }
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillStyle = skip ? '#7dffa0' : '#9fd3ff';
@@ -1310,6 +1331,16 @@ export function makeFridgeBoss(screen: TvScreen): THREE.Group {
   hinge.add(door, scr, handle);
   g.add(hinge);
   g.userData.hinge = hinge;
+  // Shelves, a sad lettuce, and someone who has been living in there.
+  const shelf = std('#dfe8ee', 0.3, { transparent: true, opacity: 0.8 });
+  for (const y of [1.2, 2.2, 3.2]) g.add(box(1.8, 0.05, 1.3, shelf, 0, y, -0.85, false));
+  const lettuce = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), std('#6ab04c', 0.8));
+  lettuce.position.set(-0.5, 1.5, -0.7);
+  const resident = alienHead(1.1);
+  resident.position.set(0.3, 2.65, -0.5);
+  resident.visible = false;
+  g.add(lettuce, resident);
+  g.userData.resident = resident;
   return g;
 }
 

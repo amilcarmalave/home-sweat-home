@@ -550,6 +550,16 @@ body {
 .lanewarn i::after {
   content: '!';
 }
+.lanewarn i.save {
+  opacity: 1;
+  background: #2fbf5f;
+  box-shadow: 0 0 18px #2fbf5f;
+  animation: promptPulse 0.4s ease-in-out infinite alternate;
+  transform: none;
+}
+.lanewarn i.save::after {
+  content: '\2191';
+}
 .lanewarn i.on {
   opacity: 1;
   animation: promptPulse 0.18s ease-in-out infinite alternate;

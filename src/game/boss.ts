@@ -30,9 +30,18 @@ export interface Boss {
   supportAt?(sim: RunnerSim, prevY: number): number;
 }
 
+/** Later waves: tougher bosses. */
+function toughen(b: Boss, sim: RunnerSim) {
+  const extra = sim.stage.bossExtraHp ?? 0;
+  if (!extra) return;
+  b.hp += extra;
+  (b as { maxHp: number }).maxHp += extra;
+}
+
 export function makeBoss(kind: BossKind, sim: RunnerSim): Boss {
   const b =
     kind === 'salesman' ? new SalesmanBoss(sim) : kind === 'tv' ? new TvBoss(sim) : kind === 'jumbotron' ? new JumboBoss(sim) : kind === 'fridge' ? new FridgeBoss(sim) : new BillsBoss(sim);
+  toughen(b, sim);
   sim.word(b.name.toUpperCase(), 'boss');
   return b;
 }
@@ -317,6 +326,10 @@ export class TvBoss implements Boss {
         }
         break;
       case 'defeated':
+        // Hold in view while the mask comes off.
+        this.prompt = null;
+        this.gap += (13 - this.gap) * Math.min(1, dt * 2);
+        break;
       case 'gone':
         this.prompt = null;
         this.gap += dt * 6;
@@ -327,7 +340,8 @@ export class TvBoss implements Boss {
   private win(sim: RunnerSim) {
     this.done = this.won = true;
     this.prompt = null;
-    this.screen = '';
+    this.screen = '@alien';
+    this.say = 'Are you still… oh. Hi.';
     sim.bossesBeaten++;
     sim.award(1200);
     sim.word('SCREEN OFF!', 'boss');
@@ -453,7 +467,10 @@ export class JumboBoss implements Boss {
     if (this.hp <= 0) {
       this.done = this.won = true;
       this.prompt = null;
-      this.screen = '';
+      this.screen = '@alien';
+      this.say = 'Blast. The driver was me.';
+      // It pulls away ahead with you on board, then you hop down.
+      if (this.truck) this.truck.vz = sim.speed * 0.92;
       sim.bossesBeaten++;
       sim.award(1200);
       sim.word('BLACKOUT!', 'boss');
@@ -524,7 +541,7 @@ export class FridgeBoss implements Boss {
       sim.emit({ type: 'bossEnd', won: false });
       this.go('gone');
     }
-    this.door += ((this.state === 'open' ? 1 : this.state === 'warn' ? 0.15 : 0) - this.door) * Math.min(1, dt * 6);
+    this.door += ((this.state === 'open' || this.state === 'defeated' ? 1 : this.state === 'warn' ? 0.15 : 0) - this.door) * Math.min(1, dt * 6);
     switch (this.state) {
       case 'roll':
         this.prompt = null;
@@ -569,6 +586,8 @@ export class FridgeBoss implements Boss {
         }
         break;
       case 'defeated':
+        this.prompt = null;
+        break;
       case 'gone':
         this.prompt = null;
         this.gap += dt * 6;
@@ -586,7 +605,8 @@ export class FridgeBoss implements Boss {
     if (this.hp <= 0) {
       this.done = this.won = true;
       this.prompt = null;
-      this.screen = '';
+      this.screen = '@alien';
+      this.say = 'Close the door, you\'re letting the cold out!';
       sim.icedLane = null;
       sim.bossesBeaten++;
       sim.award(1200);
@@ -640,6 +660,11 @@ export class BillsBoss implements Boss {
     this.t += dt;
     this.glitch = Math.max(0, this.glitch - dt * 2);
     this.x += (sim.x - this.x) * Math.min(1, dt * 2);
+    if (this.state === 'defeated') {
+      // They stumble past you and stop ahead, so you see what they really are.
+      this.behind += (-12 - this.behind) * Math.min(1, dt * 2.5);
+      return;
+    }
     if (this.state !== 'chase') {
       this.behind += dt * 10;
       return;
@@ -675,6 +700,8 @@ export class BillsBoss implements Boss {
           this.done = this.won = true;
           this.prompt = null;
           this.state = 'defeated';
+          this.screen = '@alien';
+          this.say = 'You… you paid us? Nobody pays us.';
           sim.bossesBeaten++;
           sim.award(1500);
           sim.word('ALL PAID UP!', 'boss');

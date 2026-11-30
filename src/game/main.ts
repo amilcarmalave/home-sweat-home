@@ -7,7 +7,7 @@ import type { Prompt } from './boss';
 import { Music } from './music';
 import { dealPlace, patternStage } from './dealer';
 import { SESSIONS, type SessionDef } from './session';
-import { RADIO_POOLS, SPEAKER, STORY } from './story';
+import { RADIO_POOLS, SPEAKER, storyStage } from './story';
 import type { RadioLine } from './content';
 import { RunnerSim, TUNE, type GameEvent, type WordTone } from './sim';
 import { sfx } from './sfx';
@@ -36,7 +36,7 @@ const makeSim = (m: Mode, start = 0) => {
     const st = patternStage(one);
     if (st) return new RunnerSim({ director: (n) => (n === 0 ? st : dealPlace(n, runSeed)) });
   }
-  if (m === 'story') return new RunnerSim({ stages: STORY, startStage: start });
+  if (m === 'story') return new RunnerSim({ director: storyStage, forgiving: true, startStage: start });
   return m === 'endless' ? new RunnerSim({ director: (n) => dealPlace(n, runSeed), startStage: start }) : new RunnerSim({ stages: SESSIONS[m].stages, startStage: start });
 };
 let runSeed = (Math.random() * 1e6) | 0;
@@ -154,6 +154,7 @@ $('fullBtn').addEventListener('click', () => startRun('full'));
 $('againBtn').addEventListener('click', () => startRun());
 $('resumeBtn').addEventListener('click', resume);
 $('restartBtn').addEventListener('click', () => startRun());
+$('endRunBtn').addEventListener('click', () => finishRun(Math.round(sim.score)));
 $('pauseBtn').addEventListener('click', pause);
 $('devBtn').addEventListener('click', () => {
   devOn = !devOn;
@@ -236,6 +237,7 @@ function callout(html: string, cls = '', dx = 0) {
 
 // ---------- the Agency radio ----------
 const radioQueue: RadioLine[] = [];
+const announced = new Set<number>();
 let radioUntil = 0;
 let radioLast = 0;
 function say(lines: RadioLine[] | undefined, urgent = false) {
@@ -370,7 +372,7 @@ function renderHud() {
   const s = sim.stage;
   el.prog.style.width = `${(sim.progress * 100).toFixed(1)}%`;
   el.stageName.textContent = s.name.toUpperCase();
-  el.stageNum.textContent = sim.endless ? `#${sim.stageIndex + 1}` : `${sim.stageIndex + 1}/${sim.stages.length}`;
+  el.stageNum.textContent = sim.unlimited ? `#${sim.stageIndex + 1}` : `${sim.stageIndex + 1}/${sim.stages.length}`;
   el.sizeChip.textContent = s.sizeLabel;
   el.sizeChip.className = `chip sz ${s.setting === 'outdoor' ? 'out' : 'in'}`;
   const chasing = sim.chase > 0 || sim.caughtT > 0;
@@ -428,7 +430,19 @@ function renderHud() {
     $('powerFill').style.width = `${(sim.powerT / sim.powerMax) * 100}%`;
   }
   const warned = world.warnedLanes();
-  $('laneWarn').querySelectorAll('i').forEach((el2, i) => el2.classList.toggle('on', warned.includes(i - 1)));
+  // Neighbours to save ahead: a green marker over their lane (and the agents point them out).
+  const saves = sim.track.obstacles.filter((o) => o.def.rescue && !o.smashed && o.z > sim.d && o.z - sim.d < 45);
+  $('laneWarn').querySelectorAll('i').forEach((el2, i) => {
+    const save = saves.some((o) => o.lane === i - 1);
+    el2.classList.toggle('on', warned.includes(i - 1) && !save);
+    el2.classList.toggle('save', save);
+  });
+  for (const o of saves) {
+    if (announced.has(o.id) || o.z - sim.d > 40) continue;
+    announced.add(o.id);
+    const where = o.lane === sim.lane ? 'right in front of you' : o.lane < sim.lane ? 'on your left' : 'on your right';
+    if (mode === 'story' && !radioQueue.length) say([{ who: Math.random() < 0.5 ? 'friday' : 'monday', text: `Neighbour in a beam, ${where}! Run through it.` }]);
+  }
 }
 
 function renderDev(dt: number) {
@@ -549,7 +563,10 @@ function feedback(events: GameEvent[]) {
         break;
       case 'bossEnd':
         if (e.won) say(sim.stage.chapter?.bossWin, true);
-        if (e.won && sim.stage.chapter?.reveal) window.setTimeout(() => bigWord('IT WAS ALIENS ALL ALONG', 'boss'), 1500);
+        if (e.won && sim.boss) {
+          const reveal = { salesman: 'IT WAS ALIENS ALL ALONG', tv: 'THE TV WAS WATCHING YOU', jumbotron: 'A GRABBER WAS DRIVING', fridge: 'SOMETHING LIVED IN THE FRIDGE', bills: 'THE BILLS WERE ALIENS (OBVIOUSLY)' }[sim.boss.kind];
+          window.setTimeout(() => bigWord(reveal, 'boss'), 1400);
+        }
         if (e.won) {
           sfx.special();
           for (let i = 0; i < 5; i++) world.sparkle(i % 3 - 1, sim.d + 4 + i, 1.5 + (i % 2), true);
@@ -660,8 +677,8 @@ function finishRun(score: number) {
     const mins = Math.floor(sim.runTime / 60);
     $('finTime').textContent = `${mins}:${String(Math.floor(sim.runTime % 60)).padStart(2, '0')}`;
     $('finDist').textContent = sim.distance >= 1000 ? `${(sim.distance / 1000).toFixed(2)} km` : `${Math.round(sim.distance)} m`;
-    $('finKicker').textContent = mode === 'story' ? `Story complete · ${sim.goalsMet}/5 objectives · ${sim.popped} Grabbers popped · ${sim.rescued} neighbours saved` : mode === 'full' ? '20-minute challenge complete' : mode === 'endless' ? `Endless run · ${sim.stageIndex + 1} places` : 'Quick run complete';
-    $('finTitle').textContent = mode === 'story' ? 'Invasion cancelled.' : mode === 'full' ? 'Home, sweat, home.' : mode === 'endless' ? 'Run over' : 'You made it across the rug';
+    $('finKicker').textContent = mode === 'story' ? `Story · ${sim.stageIndex + 1} chapters · ${sim.goalsMet} objectives · ${sim.popped} Grabbers popped · ${sim.rescued} neighbours saved` : mode === 'full' ? '20-minute challenge complete' : mode === 'endless' ? `Endless run · ${sim.stageIndex + 1} places` : 'Quick run complete';
+    $('finTitle').textContent = mode === 'story' ? 'Agent, off duty.' : mode === 'full' ? 'Home, sweat, home.' : mode === 'endless' ? 'Run over' : 'You made it across the rug';
     $('finBosses').textContent = `${sim.bossesBeaten}`;
     show('finished');
   }, mode === 'endless' ? 0 : 1400);

@@ -297,6 +297,8 @@ export interface StageDef {
   kicker?: string;
   /** Story mode: the chapter this stage plays. */
   chapter?: Chapter;
+  /** Later story waves: the boss takes this many extra hits. */
+  bossExtraHp?: number;
   /** HUD size chip. */
   sizeLabel: string;
   /** m/s at no effort. */

@@ -245,7 +245,7 @@ export interface Runner {
   root: THREE.Group;
   body: THREE.Group;
   /** Advance the run cycle and pose. */
-  animate(dt: number, s: { speed: number; grounded: boolean; crouching: boolean; vy: number; grinding?: boolean }): void;
+  animate(dt: number, s: { speed: number; grounded: boolean; crouching: boolean; vy: number; grinding?: boolean; stumble?: number }): void;
 }
 
 function capsule(r: number, len: number, mat: THREE.Material): THREE.Mesh {
@@ -413,6 +413,22 @@ export function makeRunner(look: RunnerLook): Runner {
         return;
       }
       body.rotation.y = 0;
+      if (s.stumble && s.stumble > 0) {
+        // A stumble: pitched forward, arms windmilling, a skipped step.
+        const k = Math.min(1, s.stumble * 1.6);
+        hips.rotation.x = -0.65 * k;
+        hips.position.y = 0.95 - 0.12 * k;
+        arms.forEach((a, i) => {
+          a.upper.rotation.x = 2.0 + Math.sin(phase * 2.4 + i * 2) * 0.9;
+          a.upper.rotation.z = a.side * -0.6;
+          a.fore.rotation.x = 0.4;
+        });
+        legs.forEach((l, i) => {
+          l.thigh.rotation.x = (i ? 0.9 : -0.5) * k;
+          l.shin.rotation.x = -1.1 * k;
+        });
+        return;
+      }
       // Lean into the run; bounce; lie back for the slide.
       hips.rotation.x = -(0.08 + Math.min(0.12, s.speed * 0.005)) * (1 - slide) + 0.85 * slide;
       hips.position.y = 0.95 + (air ? 0 : Math.abs(Math.cos(phase)) * 0.05) - slide * 0.58;

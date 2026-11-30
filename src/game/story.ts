@@ -44,6 +44,11 @@ const CH1: Chapter = {
     'agency-drop': [M('Supply drop! Agency mallet. Arms up to swing it.'), F('Try not to bonk the mailman. Again.')],
     'traffic-jam': [F('Take the high road. Grabbers can’t climb.'), M('That’s a rumour. Climb anyway.')],
     salesman: [Y('Is that the guy who sold my neighbour gutters?'), M('Keep an eye on him.')],
+    runaway: [F('Runaway cart. Jump it. Grabbers love supermarkets.')],
+    zombies: [Y('Are those people or Grabbers?'), M('Phone zombies. Human. Mostly.')],
+    'cold-brew': [F('The Church of Cold Brew is a front. Arms up, decline politely.')],
+    'backyard-bounce': [M('Trampoline. Agency-issued. Probably.')],
+    rooftops: [F('Roofs are faster. Stay up there.')],
   },
   bossIntro: [M('That salesman again. His pitch is 90 % static.'), F('Get behind his cart. Stomp the clipboard.')],
   bossWin: [Y('He… he peeled.'), M('IT WAS ALIENS ALL ALONG. It’s always aliens.'), F('The ads, the bills, the gutters: all theirs.')],
@@ -61,6 +66,10 @@ const CH2: Chapter = {
     'tiny-stack': [A('We are one tall scout.'), Y('You are three short liars.')],
     popups: [M('Every pop-up hides a scout. Don’t click anything.')],
     'toy-train': [F('All aboard. The train goes your way.')],
+    remote: [M('The remote. Every house has one, nobody knows where it is.')],
+    'mug-alley': [Y('Who leaves this many mugs on the floor?'), F('You do.')],
+    armrest: [F('Up the pillow, along the armrest. Mind the drop.')],
+    'ad-storm': [M('Ad storm! Duck everything with a fake X.')],
   },
   bossIntro: [M('The Smart TV is their relay. Kill the signal.'), F('Climb the books. Land on the power button.')],
   bossWin: [A('…are you still watching?'), Y('No.'), M('Relay down. Their signal’s scrambled for a block.')],
@@ -80,6 +89,9 @@ const CH3: Chapter = {
     'rush-traffic': [M('Traffic’s fleeing downtown. Don’t be roadkill.')],
     'x-weave': [F('This is the hard part. Weave!')],
     convoy: [M('Convoy heading our way. Hop on.')],
+    newsstands: [F('Newsstands. Hop across. Nobody reads them anyway.')],
+    'first-contact~m': [M('More Grabbers in the crowd. Bad hats are the tell.')],
+    'dt-billboard-run': [F('Ad canyon. Stay low, then get up on the trucks.')],
   },
   bossIntro: [M('The Jumbotron: hypnotic ads, broadcast city-wide.'), F('Dodge the truck, then ride it up and pull the plug.')],
   bossWin: [A('Please… one more ad…'), M('Screen’s dark. People are waking up.'), Y('That woman is eating her phone.'), F('She’ll be fine.')],
@@ -97,6 +109,8 @@ const CH4: Chapter = {
     'self-checkout': [A('UNEXPECTED ITEM IN RUNNING AREA.'), F('That’s you. Arms up, remove yourself from the item.')],
     'scout-raid~m': [F('Scouts with snacks. Pop them, keep the snacks.')],
     'x-kitchen-gauntlet': [M('Countertop chaos. Keep moving!')],
+    toaster: [Y('Is the toaster on?'), F('Don\u2019t find out.')],
+    'x-rc-weave': [M('RC cars, scout pilots. Weave!')],
   },
   bossIntro: [A('Update 3 of 47. Please wait.'), F('The fridge is their pantry. Slam that door from the side.')],
   bossWin: [A('Factory… reset…'), M('Pantry’s shut. They’ll be hungry.'), F('And hungry aliens get sloppy. They’re heading for your street.')],
@@ -115,6 +129,8 @@ const CH5: Chapter = {
     'x-convoy-hop': [F('Two convoys. Hop between them.')],
     'agency-drop': [M('Last mallet in the van. Make it count.')],
     'saucer-sweep': [F('Beams everywhere. Umbrella up!')],
+    'x-zigzag': [M('Zig. Zag. Don\u2019t think, run.')],
+    'x-roofline': [F('Last roofline before your house. No brakes!')],
   },
   bossIntro: [M('There’s its power source. Your bills. ALL of them.'), F('They’re coming for you. Slide through the envelopes!')],
   bossWin: [Y('Paid. In. Full.'), M('Power’s out. The ship’s leaving!'), F('INVASION CANCELLED. Nice work, Agent.'), Y('Agent?'), M('Welcome to the Agency. Cool down. You earned it.')],
@@ -135,13 +151,73 @@ const chapterStage = (st: StageDef, chapter: Chapter, sections: Section[], extra
 const downtown = DOWNTOWN.length ? { env: 'downtown' as const, baseSpeed: 13, bpm: 124 } : {};
 const kitchen = { env: 'kitchen' as const, bpm: 124 };
 
+/** One pass of the story: five chapters, each about five minutes. */
 export const STORY: StageDef[] = [
-  chapterStage(base('residential'), CH1, secs('out-the-door', 'first-contact', 'notes', 'two-way', 6, 'salesman', 'grabber-wave', 'hedge-tops', 6, 'agency-drop', 'traffic-jam', 'bus-stop', 8), { boss: 'salesman' }),
-  chapterStage(base('living'), CH2, secs('floor-level', 'scout-raid', 'popups', 'toy-race', 6, 'pillow-fort', 'tiny-stack', 'tightrope', 6, 'sock-heist', 'toy-train', 'cookie-wall', 'scout-raid~m', 8), { boss: 'tv' }),
-  chapterStage({ ...base('residential'), ...downtown, specialName: 'Lost parcel', specialKind: 'parcel' }, CH3, secs('dt-intro', 'abduction', 'rush-traffic', 'billboards', 6, 'wifi-march', 'saucer-sweep', 'abduction~m', 6, 'scaffolding', 'convoy', 'x-weave', 'drones', 8), { boss: 'jumbotron' }),
-  chapterStage({ ...base('living'), ...kitchen }, CH4, secs('k-intro', 'scout-raid~m', 'price-tags', 'orange-roll', 6, 'shrinkflation', 'tiny-stack~m', 'self-checkout', 6, 'toaster', 'x-kitchen-gauntlet', 'x-train-switch', 8), { boss: 'fridge' }),
-  chapterStage({ ...base('residential'), dusk: true }, CH5, secs('out-the-door~m', 'abduction', 'x-grabber-gauntlet', 6, 'saucer-sweep', 'x-air-switch', 'abduction~m', 6, 'agency-drop', 'x-convoy-hop', 'x-weave', 8), { boss: 'bills', after: COOL_DOWN }),
+  chapterStage(base('residential'), CH1, secs(
+    'out-the-door', 'first-contact', 'notes', 'two-way', 6, 'salesman', 'grabber-wave', 'hedge-tops', 'runaway', 6,
+    'double-parked', 'agency-drop', 'zombies', 'cold-brew', 6, 'traffic-jam', 'bus-stop', 'grabber-wave~m', 'backyard-bounce', 'rooftops', 6,
+    'two-way~m', 'sidewalk', 'fence-grind', 'first-contact~m', 6, 'carports', 'runaway~m', 'moving-day', 'convoy', 'rush-hour', 8,
+  ), { boss: 'salesman' }),
+  chapterStage(base('living'), CH2, secs(
+    'floor-level', 'scout-raid', 'popups', 'toy-race', 6, 'pillow-fort', 'tiny-stack', 'tightrope', 'remote', 6,
+    'sock-heist', 'toy-train', 'cookie-wall', 'scout-raid~m', 'mug-alley', 6, 'armrest', 'book-stairs', 'sock-heist~m', 'ad-storm', 6,
+    'toy-race~m', 'popups~m', 'tiny-stack~m', 'remote~m', 6, 'pillow-fort~m', 'toy-train~m', 'cookie-wall~m', 'book-stairs~m', 8,
+  ), { boss: 'tv' }),
+  chapterStage({ ...base('residential'), ...downtown, specialName: 'Lost parcel', specialKind: 'parcel' }, CH3, secs(
+    'dt-intro', 'abduction', 'rush-traffic', 'billboards', 6, 'wifi-march', 'saucer-sweep', 'abduction~m', 'newsstands', 6,
+    'scaffolding', 'convoy', 'drones', 'first-contact~m', 6, 'dt-rush', 'abduction', 'x-weave', 'dt-billboard-run', 6,
+    'traffic-jam', 'billboards~m', 'wifi-march~m', 'saucer-sweep~m', 6, 'rush-traffic~m', 'drones~m', 'newsstands~m', 'convoy~m', 8,
+  ), { boss: 'jumbotron' }),
+  chapterStage({ ...base('living'), ...kitchen }, CH4, secs(
+    'k-intro', 'scout-raid~m', 'price-tags', 'orange-roll', 6, 'shrinkflation', 'tiny-stack~m', 'self-checkout', 'toy-race~m', 6,
+    'toaster', 'sock-heist', 'x-kitchen-gauntlet', 'popups~m', 6, 'toy-train~m', 'scout-raid', 'x-train-switch', 'x-rc-weave', 6,
+    'price-tags~m', 'orange-roll~m', 'shrinkflation~m', 'self-checkout~m', 6, 'toaster~m', 'tightrope', 'pillow-fort', 'armrest', 8,
+  ), { boss: 'fridge' }),
+  chapterStage({ ...base('residential'), dusk: true }, CH5, secs(
+    'out-the-door~m', 'abduction', 'x-grabber-gauntlet', 6, 'saucer-sweep', 'x-air-switch', 'abduction~m', 'traffic-jam~m', 6,
+    'agency-drop', 'x-convoy-hop', 'grabber-wave', 6, 'abduction', 'x-weave', 'x-zigzag', 'x-roofline', 'convoy~m', 6,
+    'two-way', 'runaway', 'backyard-bounce', 'grabber-wave~m', 6, 'saucer-sweep~m', 'x-duck-jump-switch', 'fence-grind~m', 'bus-stop', 8,
+  ), { boss: 'bills', after: COOL_DOWN }),
 ];
+
+const LOOP_LINES: RadioLine[][] = [
+  [M('They\u2019re back. And they brought friends.'), F('Wave two. Same streets, angrier aliens.')],
+  [F('Wave three. They\u2019ve been studying your moves.'), M('So make new ones.')],
+  [M('Another wave. Do these people never give up?'), F('They\u2019re aliens, Monday. They have time.')],
+];
+
+/**
+ * The story never ends: after chapter 5 it loops, "the invasion returns", harder each
+ * time: expert patterns woven in, bigger goals, tougher bosses, faster pace (the sim's
+ * pace keeps climbing in unlimited runs).
+ */
+export function storyStage(n: number): StageDef {
+  const loop = Math.floor(n / STORY.length);
+  const st = STORY[n % STORY.length];
+  if (loop === 0) return st;
+  const ch = st.chapter!;
+  const pool = st.setting === 'outdoor' ? EXPERT_OUT : EXPERT_IN;
+  const out: Section[] = [];
+  let k = 0;
+  for (const s of st.sections) {
+    out.push(s);
+    // After each breather, extra expert patterns (more each loop).
+    if (s.id.startsWith('breather')) for (let i = 0; i < Math.min(3, loop); i++) {
+      const x = pool[(n * 3 + k++) % pool.length];
+      out.push(mirrored(x, `${x.id}~L${loop}-${k}`));
+    }
+  }
+  const lines = LOOP_LINES[(loop - 1) % LOOP_LINES.length];
+  return {
+    ...st,
+    id: `${st.id}-L${loop}`,
+    name: `${ch.n}. ${ch.title} · wave ${loop + 1}`,
+    kicker: `Wave ${loop + 1} · ${ch.goal.target + 2 * loop} ${ch.goal.label.toLowerCase()}`,
+    sections: out,
+    bossExtraHp: Math.min(3, loop),
+    chapter: { ...ch, goal: { ...ch.goal, target: ch.goal.target + 2 * loop }, intro: n % STORY.length === 0 ? [...lines, ...ch.intro.slice(-1)] : ch.intro },
+  };
+}
 
 // ---------------------------------------------------------------- reactions
 
