@@ -58,6 +58,7 @@ export type GameEvent =
   | { type: 'hit'; label: string; chaser: string }
   | { type: 'caught'; penalty: number; chaser: string }
   | { type: 'released' }
+  | { type: 'grindStart' }
   | { type: 'chaserGone' }
   | { type: 'jump' }
   | { type: 'land' }
@@ -445,6 +446,7 @@ export class RunnerSim {
 
     this.collide(prevD);
     this.collect();
+    this.updateGrind(dt);
 
     // Timers and boost.
     this.invulnT = Math.max(0, this.invulnT - dt);
@@ -500,14 +502,34 @@ export class RunnerSim {
     return d + TUNE.halfDepth > o.z && d - TUNE.halfDepth < o.z + o.len;
   }
 
-  /** Highest ride-able top the runner is over and was above (feet within 0.35 m). */
+  /** Surface height of a platform, ramp or rail under the runner's position (null if none here). */
+  private surfaceAt(o: PlacedObstacle): number | null {
+    const d = o.def;
+    if (!(d.ride || d.ramp) || o.smashed || !this.lateral(o.x, TUNE.hitHalfWidth)) return null;
+    if (d.ramp) {
+      if (this.d < o.z || this.d > o.z + o.len) return null;
+      return o.base + (d.top ?? 0) * ((this.d - o.z) / o.len);
+    }
+    return this.overlapsZ(o) ? o.base + (d.top ?? 0) : null;
+  }
+
+  /** What the runner stands on, if anything other than the floor. */
+  support: PlacedObstacle | null = null;
+  /** On a rail right now. */
+  grinding = false;
+
+  /** Highest surface the runner is over and was above (feet within 0.35 m; ramps are lenient). */
   private supportUnder(prevY: number): number {
     let h = this.boss?.supportAt?.(this, prevY) ?? 0;
+    this.support = null;
     for (const o of this.track.obstacles) {
       if (o.z > this.d + 2) break;
-      if (!o.def.ride || o.smashed || !this.overlapsZ(o) || !this.lateral(o.x, TUNE.hitHalfWidth)) continue;
-      const top = o.def.top ?? 0;
-      if (prevY >= top - 0.35) h = Math.max(h, top);
+      const top = this.surfaceAt(o);
+      if (top === null) continue;
+      if (prevY >= top - (o.def.ramp ? 0.7 : 0.35) && top >= h) {
+        h = top;
+        this.support = o;
+      }
     }
     return h;
   }
@@ -559,11 +581,30 @@ export class RunnerSim {
       }
       if (!this.overlapsZ(o) || !this.lateral(o.x, TUNE.hitHalfWidth)) return;
       const d = o.def;
+      const base = o.base;
+      // Ramps and roofs never hurt: run up a ramp, stand on a roof or run underneath it.
+      if (d.ramp || d.roof) {
+        if (d.roof && !o.ridden && this.support === o && d.bonus) {
+          o.ridden = true;
+          const points = this.award(d.bonus);
+          this.addBoost(TUNE.clearBoost * 2);
+          this.emit({ type: 'bonus', points, label: d.bonusLabel ?? 'BONUS' });
+          this.word(d.bonusLabel ?? 'NICE', 'great');
+        }
+        o.near = this.support === o || o.near;
+        return;
+      }
+      // Only things at your own height can hit you (an AC unit on a bus roof can't hit you on the street).
+      if (this.y + h < base + 0.1) return;
       let hit = false;
-      if (d.type === 'low') hit = this.y < (d.top ?? 0) - 0.05 && !(d.ride && this.y >= (d.top ?? 0) - 0.35);
-      else if (d.type === 'high') hit = this.y + h > (d.bottom ?? 0);
-      else {
-        const top = d.top ?? 99;
+      if (d.type === 'low') {
+        const topA = base + (d.top ?? 0);
+        hit = this.y >= base - 0.3 && this.y < topA - 0.05 && !(d.ride && this.y >= topA - 0.35);
+      } else if (d.type === 'high') {
+        const bottomA = base + (d.bottom ?? 0);
+        hit = this.y >= base - 0.3 && this.y + h > bottomA && this.y < bottomA + 1.4;
+      } else {
+        const top = base + (d.top ?? 99);
         if (d.stomp && this.y >= top - 0.45) {
           o.smashed = true;
           this.bounce();
@@ -585,7 +626,7 @@ export class RunnerSim {
           }
         } else hit = this.y < top - 0.05;
       }
-      if (d.ride && !o.ridden && d.type === 'low' && this.y >= (d.top ?? 0) - 0.35) {
+      if (d.ride && !o.ridden && d.type === 'low' && this.y >= base + (d.top ?? 0) - 0.35) {
         o.ridden = true;
         if (d.bonus) this.emit({ type: 'bonus', points: this.award(d.bonus), label: d.bonusLabel ?? 'BONUS' });
       }
@@ -612,6 +653,28 @@ export class RunnerSim {
       check(o);
     }
     for (const o of this.dyn) check(o);
+  }
+
+  private grindT = 0;
+
+  /** Rails pay while you stay on them, and a little speed. */
+  private updateGrind(dt: number) {
+    const on = this.grounded && !!this.support?.def.grind;
+    if (on && !this.grinding) {
+      this.grindT = 0;
+      this.emit({ type: 'grindStart' });
+      this.word('GRIND!', 'great');
+    }
+    if (!on && this.grinding && this.grindT > 0.4) {
+      const points = this.award(Math.round(this.grindT * 60));
+      this.bumpCombo();
+      this.emit({ type: 'bonus', points, label: `GRIND ${this.grindT.toFixed(1)}s` });
+    }
+    this.grinding = on;
+    if (on) {
+      this.grindT += dt;
+      this.speed += dt * 2;
+    }
   }
 
   /** Who is chasing you on this stage. */

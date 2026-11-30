@@ -206,6 +206,42 @@ describe('RunnerSim', () => {
   });
 });
 
+describe('platforms', () => {
+  test('run up a ramp onto the van, jump to the bus top deck', () => {
+    const sim = start(oneStage(null, { build: (s) => s.chain(0, 0, ['ramp', 'van', 1.5, 'bus']) }));
+    let maxY = 0;
+    const ev = runUntil(sim, 30 + 7 + 6.5 + 1.5 + 6, (s) => {
+      maxY = Math.max(maxY, s.y);
+      return actAt(30 + 7 + 3.5, 'jump')(s);
+    });
+    expect(has(ev, 'hit')).toBe(false);
+    expect(sim.groundH).toBeCloseTo(2.9, 1);
+    expect(ev.some((e) => e.type === 'bonus' && e.label === 'TOP DECK')).toBe(true);
+  });
+
+  test('run under a carport roof, or climb the stairs and run along it', () => {
+    let sim = start(oneStage(null, { build: (s) => s.chain(0, 0, ['carport']) }));
+    expect(has(runUntil(sim, 45), 'hit')).toBe(false);
+    expect(sim.y).toBe(0);
+    sim = start(oneStage(null, { build: (s) => s.chain(0, 0, ['stairs', 'carport']) }));
+    runUntil(sim, 30 + 6 + 4);
+    expect(sim.groundH).toBeCloseTo(2.9, 1);
+  });
+
+  test('jump onto a fence and grind it', () => {
+    const sim = start(oneStage(null, { build: (s) => s.chain(0, 0, ['fence']) }));
+    const ev = runUntil(sim, 50, actAt(28, 'jump'));
+    expect(has(ev, 'hit')).toBe(false);
+    expect(has(ev, 'grindStart')).toBe(true);
+    expect(ev.some((e) => e.type === 'bonus' && e.label.startsWith('GRIND'))).toBe(true);
+  });
+
+  test('a rooftop AC unit only matters on the roof', () => {
+    const sim = start(oneStage(null, { build: (s) => s.ob('ac', 0, 0, { y: 2.9 }) }));
+    expect(has(runUntil(sim, 40), 'hit')).toBe(false);
+  });
+});
+
 describe('bosses', () => {
   test('the salesman: three clipboard stomps win', () => {
     const sim = start(oneStage(null, { boss: 'salesman', bossBeats: 120 }));
@@ -250,21 +286,38 @@ describe('content', () => {
     const rows = new Map<number, KindId[]>();
     for (const o of track.obstacles) rows.set(Math.round(o.z * 10), [...(rows.get(Math.round(o.z * 10)) ?? []), o.kind]);
     for (const kinds of rows.values()) {
-      const walls = kinds.map(kindOf).filter((k) => k.type === 'block' && !k.ride && !k.pose && (k.top ?? 0) > 1.6);
+      const walls = kinds.map(kindOf).filter((k) => k.type === 'block' && !k.ride && !k.ramp && !k.pose && (k.top ?? 0) > 1.6);
       expect(walls.length).toBeLessThan(3);
     }
-    expect(track.specials.length).toBe(3);
+    expect(track.specials.length).toBeGreaterThanOrEqual(3);
     const bl = beatLen(stage);
-    const onGrid = track.obstacles.filter((o) => {
+    const hazards = track.obstacles.filter((o) => !o.def.ride && !o.def.ramp && !o.def.roof && o.base === 0);
+    const onGrid = hazards.filter((o) => {
       const b = (o.z - stage.runway) / bl;
       return Math.abs(b * 2 - Math.round(b * 2)) < 1e-6;
     });
-    expect(onGrid.length / track.obstacles.length).toBeGreaterThan(0.9);
+    expect(onGrid.length / hazards.length).toBeGreaterThan(0.9);
     expect(track.bossStart).toBeLessThan(track.length);
   });
 
-  test('specials are reachable heights', () => {
-    for (const s of STAGES) for (const sp of buildTrack(s).specials) expect(sp.y).toBeLessThan(3.2);
+  test('specials are within reach of the floor or a platform under them', () => {
+    for (const s of STAGES) {
+      const t = buildTrack(s);
+      for (const sp of t.specials) {
+        const under = t.obstacles.filter((o) => o.lane === sp.lane && (o.def.ride || o.def.ramp || o.def.stomp) && sp.z >= o.z - 3 && sp.z <= o.z + o.len + 5);
+        const floor = Math.max(0, ...under.map((o) => o.base + (o.def.top ?? 0)));
+        // Reachable with a jump from that surface (peak ≈ 1.9 m; the coin can touch your head).
+        expect(sp.y - floor).toBeLessThan(2.2);
+      }
+    }
     expect(LANE_W).toBeGreaterThan(2);
+  });
+
+  test('every stage has routes at all three heights', () => {
+    for (const s of STAGES) {
+      const tops = new Set(buildTrack(s).obstacles.filter((o) => o.def.ride || o.def.ramp).map((o) => Math.round((o.base + (o.def.top ?? 0)) * 2) / 2));
+      expect([...tops].some((h) => h >= 1 && h < 2)).toBe(true);
+      expect([...tops].some((h) => h >= 2.5)).toBe(true);
+    }
   });
 });

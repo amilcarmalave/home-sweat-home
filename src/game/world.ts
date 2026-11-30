@@ -533,7 +533,7 @@ export class World {
         remove ||= c.z < d - 3 && !c.taken;
       } else {
         const o = l.ref as PlacedObstacle;
-        l.obj.position.set(o.x, 0, -o.z);
+        l.obj.position.set(o.x, o.base, -o.z);
         this.animateObstacle(l, o, o.z - d, dt);
         remove = o.z + o.len < d - VIEW_BEHIND || (o.smashed && l.goneT > 2) || (o.vz !== 0 && !sim.dyn.includes(o));
       }
@@ -592,7 +592,7 @@ export class World {
         // Stomped: flat on the ground, phone still glowing.
         person.rotation.x = Math.max(-Math.PI / 2, person.rotation.x - dt * 9);
       } else {
-        l.obj.position.y = l.goneT * (8 - l.goneT * 10);
+        l.obj.position.y = o.base + l.goneT * (8 - l.goneT * 10);
         l.obj.position.x += (o.lane >= 0 ? 1 : -1) * l.goneT * 6;
         l.obj.rotation.z = l.goneT * 6;
         l.obj.rotation.x = l.goneT * 4;
@@ -734,7 +734,9 @@ export class World {
         grounded: sim.grounded || sim.phase === 'countdown',
         crouching: sim.crouching,
         vy: sim.vy,
+        grinding: sim.grinding,
       });
+      if (sim.grinding && Math.random() < 0.7) this.sparkles.burst(new THREE.Vector3(sim.x, sim.y + 0.05, -d + 0.2), 2, '#ffb347', 2.5);
     }
     r.visible = !(sim.invulnT > 0 && Math.floor(this.time * 16) % 3 === 0);
     (this.boostGlow.material as THREE.MeshBasicMaterial).opacity = sim.boosting ? 0.1 + 0.05 * Math.sin(this.time * 18) : 0;

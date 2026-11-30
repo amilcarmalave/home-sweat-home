@@ -245,7 +245,160 @@ function makeVan(len: number): THREE.Object3D {
 
 let popupTexs: THREE.Texture[] = [];
 
+const P = {
+  busBody: std('#f2b632', 0.3, { metalness: 0.2 }),
+  busStripe: std('#1e5aa8', 0.4),
+  truckBox: std('#eeeeea', 0.5),
+  truckCab: std('#2f6fb0', 0.3, { metalness: 0.3 }),
+  plank: std('#b88a55', 0.8),
+  stripe: std('#f2d03b', 0.6),
+  porch: std('#e9e4da', 0.7),
+  post: std('#f4f4f0', 0.6),
+  roof: std('#7a6a5a', 0.85),
+  hedge: std('#3f6e2c', 0.95),
+  hedgeTop: std('#4f8a3a', 0.95),
+  picket: std('#f7f5ef', 0.6),
+  rail: std('#d8d4c8', 0.35, { metalness: 0.4 }),
+  metal: std('#9aa3ab', 0.35, { metalness: 0.7 }),
+  velvet: std('#2f6b6b', 1),
+  velvetDark: std('#245757', 1),
+  pillow: std('#d9a441', 0.95),
+  wood: std('#6b4428', 0.5),
+};
+
+function wheel(r: number, w: number, x: number, z: number): THREE.Group {
+  const g = new THREE.Group();
+  const t = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w, 20), M.tire);
+  t.rotation.z = Math.PI / 2;
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.55, r * 0.55, w + 0.02, 16), P.metal);
+  hub.rotation.z = Math.PI / 2;
+  g.add(t, hub);
+  g.position.set(x, r, z);
+  t.castShadow = true;
+  return g;
+}
+
+/** Platforms, ramps and rails. */
+function makeSurface(kind: KindId, len: number): THREE.Object3D | null {
+  const g = new THREE.Group();
+  switch (kind) {
+    case 'bus': {
+      const t = once('bus', () => tex.sign(['ROUTE 12', 'Not in service · ever'], '#f2b632', '#1a2230', 512, 160));
+      g.add(box(2.1, 2.4, len, P.busBody, 0, 0.5 + 1.2, -len / 2));
+      g.add(box(2.12, 0.18, len, P.busStripe, 0, 1.3, -len / 2, false));
+      for (let z = 1.2; z < len - 1; z += 1.6) for (const x of [-1.06, 1.06]) g.add(box(0.02, 0.8, 1.3, M.glass, x, 2.1, -z, false));
+      g.add(box(1.8, 0.9, 0.02, M.glass, 0, 2.0, 0.01, false));
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.5), std('#fff', 0.6, { map: t }));
+      sign.position.set(0, 2.65, 0.02);
+      g.add(sign);
+      for (const z of [-1.8, -(len - 1.8)]) for (const x of [-1.0, 1.0]) g.add(wheel(0.5, 0.3, x, z));
+      return g;
+    }
+    case 'truck': {
+      const t = once('truck', () => tex.sign(['MOVING DAY', 'we lift · you sweat'], '#eeeeea', '#2f6fb0', 512, 256));
+      g.add(box(2.1, 2.3, len - 1.8, [P.truckBox, P.truckBox, P.truckBox, P.truckBox, std('#fff', 0.6, { map: t }), P.truckBox], 0, 0.6 + 1.15, -(len - 1.8) / 2));
+      g.add(box(2.0, 1.7, 1.8, P.truckCab, 0, 0.5 + 0.85, -(len - 0.9)));
+      for (const z of [-1.0, -(len - 2.5), -(len - 0.6)]) for (const x of [-0.98, 0.98]) g.add(wheel(0.45, 0.28, x, z));
+      return g;
+    }
+    case 'ramp':
+    case 'rampHi':
+    case 'pillow': {
+      const top = kind === 'ramp' ? 1.45 : kind === 'pillow' ? 1.45 : 2.9;
+      const angle = Math.atan2(top, len);
+      const slope = Math.hypot(top, len);
+      const mat = kind === 'pillow' ? P.pillow : P.plank;
+      const deck = box(1.9, 0.12, slope, mat, 0, top / 2, -len / 2);
+      deck.rotation.x = angle;
+      g.add(deck);
+      if (kind === 'pillow') {
+        const puff = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12), mat);
+        puff.scale.set(1.0, top * 0.55, len * 0.5);
+        puff.position.set(0, top * 0.4, -len * 0.55);
+        puff.castShadow = true;
+        g.add(puff);
+      } else {
+        // Warning stripes and a trestle under the high end.
+        for (let i = 0; i < 4; i++) {
+          const st = box(1.92, 0.13, 0.25, P.stripe, 0, 0, 0, false);
+          const f = (i + 0.5) / 4;
+          st.position.set(0, top * f + 0.01, -len * f);
+          st.rotation.x = angle;
+          g.add(st);
+        }
+        g.add(box(1.7, top, 0.15, P.plank, 0, top / 2, -len + 0.1));
+      }
+      return g;
+    }
+    case 'stairs': {
+      const steps = 8;
+      for (let i = 0; i < steps; i++) {
+        const h = (2.9 * (i + 1)) / steps;
+        g.add(box(1.9, h, len / steps, P.porch, 0, h / 2, -(i + 0.5) * (len / steps)));
+      }
+      for (const x of [-0.95, 0.95]) {
+        const rail = box(0.06, 0.06, Math.hypot(len, 2.9), P.post, x, 2.9 / 2 + 0.9, -len / 2, false);
+        rail.rotation.x = Math.atan2(2.9, len);
+        g.add(rail);
+      }
+      return g;
+    }
+    case 'carport':
+    case 'shelf': {
+      const indoor = kind === 'shelf';
+      g.add(box(2.1, 0.18, len, indoor ? P.wood : P.roof, 0, 2.9 - 0.09, -len / 2));
+      for (const z of [-0.2, -(len - 0.2)]) for (const x of [-0.98, 0.98]) g.add(box(0.12, 2.8, 0.12, indoor ? P.wood : P.post, x, 1.4, z));
+      if (!indoor) g.add(box(2.2, 0.22, 0.1, P.post, 0, 2.75, 0.02, false));
+      return g;
+    }
+    case 'hedgeTop': {
+      const h = box(1.9, 1.15, len, P.hedge, 0, 0.575, -len / 2);
+      const top = box(1.95, 0.12, len, P.hedgeTop, 0, 1.19, -len / 2);
+      g.add(h, top);
+      return g;
+    }
+    case 'fence': {
+      for (let z = 0.15; z < len; z += 0.35) g.add(box(0.1, 0.92, 0.09, P.picket, 0, 0.46, -z, false));
+      g.add(box(0.12, 0.08, len, P.rail, 0, 0.98, -len / 2));
+      g.add(box(0.08, 0.06, len, P.picket, 0, 0.35, -len / 2, false));
+      return g;
+    }
+    case 'tightrope': {
+      const pts = Array.from({ length: 9 }, (_, i) => new THREE.Vector3(0, 1.45 - Math.sin((Math.PI * i) / 8) * 0.06, -(i / 8) * len));
+      const c = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 32, 0.09, 8), M.cable);
+      c.castShadow = true;
+      g.add(c);
+      return g;
+    }
+    case 'ac': {
+      g.add(box(1.4, 0.7, len, std('#c9ccd0', 0.4, { metalness: 0.5 }), 0, 0.35, -len / 2));
+      const fan = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.04, 16), std('#333', 0.5));
+      fan.position.set(0, 0.72, -len / 2);
+      g.add(fan);
+      return g;
+    }
+    case 'footstool': {
+      g.add(box(2.0, 2.3, len, P.velvet, 0, 0.6 + 1.15, -len / 2));
+      g.add(box(2.05, 0.15, len + 0.05, P.velvetDark, 0, 2.85, -len / 2));
+      for (const z of [-0.4, -(len - 0.4)]) for (const x of [-0.8, 0.8]) g.add(box(0.25, 0.6, 0.25, P.wood, x, 0.3, z));
+      return g;
+    }
+    case 'armrest': {
+      g.add(box(2.1, 2.9, len, P.velvet, 0, 1.45, -len / 2));
+      const roll = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.05, len, 24), P.velvetDark);
+      roll.rotation.x = Math.PI / 2;
+      roll.scale.set(1, 1, 0.25);
+      roll.position.set(0, 2.85, -len / 2);
+      g.add(roll);
+      return g;
+    }
+  }
+  return null;
+}
+
 export function makeObstacle(kind: KindId, len: number): THREE.Object3D {
+  const surf = makeSurface(kind, len);
+  if (surf) return surf;
   const g = new THREE.Group();
   switch (kind) {
     case 'van':

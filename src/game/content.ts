@@ -28,6 +28,12 @@ export interface ObstacleKind {
   bottom?: number;
   /** Can be stood on and ridden. */
   ride?: boolean;
+  /** Slopes from the floor (its base) up to `top` along its length: run up it, never a hit. */
+  ramp?: boolean;
+  /** Up in the air (carport, shelf): stand on top or run underneath, never a hit. */
+  roof?: boolean;
+  /** A rail you grind along (fences, the cable tightrope). */
+  grind?: boolean;
   /** Bonus for riding it / the harder way. */
   bonus?: number;
   bonusLabel?: string;
@@ -71,6 +77,16 @@ export const KINDS = {
   dog: { type: 'low', len: 0.9, top: 0.6, enter: 'yard', label: 'Very excited dog', clearWord: 'GOOD DOG', bubble: ['WOOF!', 'ARF!', 'BALL?'] },
   sprinkler: { type: 'high', len: 0.6, bottom: 1.0, label: 'Lawn sprinkler', clearWord: 'STAYED DRY' },
   brochure: { type: 'low', len: 0.7, top: 0.55, label: 'Brochure stack' },
+  // Platforms, ramps and rails: the second and third height (≈ 1.45 m and 2.9 m).
+  bus: { type: 'block', len: 12, top: 2.9, ride: true, bonus: 300, bonusLabel: 'TOP DECK', label: 'City bus' },
+  truck: { type: 'block', len: 7.5, top: 2.9, ride: true, bonus: 120, bonusLabel: 'MOVING DAY', label: 'Box truck' },
+  ramp: { type: 'block', len: 7, top: 1.45, ramp: true, label: 'Plank ramp' },
+  rampHi: { type: 'block', len: 10, top: 2.9, ramp: true, label: 'Loading ramp' },
+  stairs: { type: 'block', len: 6, top: 2.9, ramp: true, label: 'Porch stairs' },
+  carport: { type: 'block', len: 9, top: 2.9, roof: true, ride: true, bonus: 120, bonusLabel: 'CARPORT ROOF', label: 'Carport' },
+  hedgeTop: { type: 'block', len: 8, top: 1.25, ride: true, bonus: 60, bonusLabel: 'HEDGE HOP', label: 'Hedge' },
+  fence: { type: 'low', len: 14, top: 1.0, ride: true, grind: true, label: 'Picket fence' },
+  ac: { type: 'low', len: 1.2, top: 0.7, label: 'Rooftop AC unit' },
   // ----- Living Room: "Ads" -----
   cable: { type: 'low', len: 0.5, top: 0.5, label: 'Charger cable', clearWord: 'HURDLE' },
   popup: { type: 'high', len: 0.3, bottom: 1.1, label: 'Pop-up ad', clearWord: 'AD BLOCKED' },
@@ -78,6 +94,11 @@ export const KINDS = {
   mug: { type: 'block', len: 2.6, top: 3.2, label: 'Coffee mug' },
   book: { type: 'low', len: 1.6, top: 0.7, ride: true, bonus: 40, bonusLabel: 'BOOKWORM', label: 'Paperback' },
   bookstack: { type: 'block', len: 1.8, top: 1.45, ride: true, bonus: 120, bonusLabel: 'TOP SHELF', label: 'Stack of books' },
+  pillow: { type: 'block', len: 6, top: 1.45, ramp: true, label: 'Throw pillow' },
+  footstool: { type: 'block', len: 6, top: 2.9, ride: true, bonus: 150, bonusLabel: 'FOOTSTOOL', label: 'Footstool' },
+  armrest: { type: 'block', len: 14, top: 2.9, ride: true, bonus: 200, bonusLabel: 'ALONG THE ARMREST', label: 'Sofa armrest' },
+  shelf: { type: 'block', len: 8, top: 2.9, roof: true, ride: true, bonus: 100, bonusLabel: 'SHELF RUN', label: 'Low shelf' },
+  tightrope: { type: 'low', len: 10, top: 1.45, ride: true, grind: true, label: 'Charger-cable tightrope' },
   // ----- Smart TV boss projectiles -----
   trailer: { type: 'block', len: 0.4, top: 2.6, label: 'Autoplay trailer' },
   loadbar: { type: 'low', len: 0.4, top: 0.55, label: 'Loading bar' },
@@ -93,8 +114,13 @@ export function kindOf(id: KindId): ObstacleKind {
 export type SpecialKind = 'parcel' | 'sock';
 
 export interface SectionBuilder {
-  /** Place an obstacle at a beat (its near edge reaches you on that beat). */
-  ob(kind: KindId, lane: Lane, beat: number, opts?: { from?: Lane; len?: number }): void;
+  /** Place an obstacle at a beat (its near edge reaches you on that beat). `y` raises it onto a platform. */
+  ob(kind: KindId, lane: Lane, beat: number, opts?: { from?: Lane; len?: number; y?: number }): void;
+  /**
+   * Pieces end to end in one lane from `beat`: kinds, or numbers for gaps in metres.
+   * Puts coins along the top of every platform, ramp and rail. Returns the end beat.
+   */
+  chain(lane: Lane, beat: number, items: (KindId | number)[], opts?: { coins?: boolean }): number;
   /** Coins every `step` beats; `arc` lifts the middle (jump arcs), `y` raises them (roofs). */
   coins(lane: Lane, beat: number, count: number, opts?: { step?: number; arc?: number; y?: number }): void;
   /** Five coins in a jump arc centred on `beat`. */
@@ -161,6 +187,21 @@ const RESIDENTIAL: Section[] = [
     },
   },
   {
+    id: 'hedge-tops',
+    title: 'Hedge tops',
+    beats: 16,
+    build: (s) => {
+      // Run along the hedge tops (jump the gaps), or stay on the road.
+      s.chain(-1, 2, ['hedgeTop', 4, 'hedgeTop', 4, 'hedgeTop']);
+      s.ob('bins', 0, 4);
+      s.arcOver(0, 4);
+      s.ob('boxes', 1, 8);
+      s.coins(1, 1, 5);
+      s.ob('note', 0, 11);
+      s.ob('note', 1, 11);
+    },
+  },
+  {
     id: 'notes',
     title: '"Sorry we missed you"',
     beats: 16,
@@ -186,6 +227,23 @@ const RESIDENTIAL: Section[] = [
       s.coins(1, 5, 6);
     },
   },
+  {
+    id: 'bus-stop',
+    title: 'Bus stop',
+    beats: 18,
+    build: (s) => {
+      // Ramp → van roof → jump → the bus's top deck (third height). Down below: zombies and a dog.
+      s.chain(0, 2, ['ramp', 'van', 1.5, 'bus']);
+      s.ob('ac', 0, 5.6, { y: 2.9 });
+      s.special(0, 6.3, 3.5);
+      s.ob('zombie', -1, 6, { from: -1 });
+      s.ob('dog', 1, 7, { from: 1 });
+      s.arcOver(1, 7);
+      s.coins(-1, 9, 6);
+      s.ob('sprinkler', -1, 13);
+      s.ob('sprinkler', 0, 13);
+    },
+  },
   rest(8, -1),
   {
     id: 'double-parked',
@@ -200,6 +258,23 @@ const RESIDENTIAL: Section[] = [
       s.ob('sprinkler', -1, 10);
       s.ob('sprinkler', 0, 10);
       s.coins(1, 8, 6);
+    },
+  },
+  {
+    id: 'carports',
+    title: 'Carport roofs',
+    beats: 18,
+    build: (s) => {
+      // Up the porch stairs and along the carport roofs: miss a gap and you just drop to the
+      // driveway and run on underneath. The fence on the left is a grind rail.
+      s.chain(1, 2, ['stairs', 'carport', 3, 'carport', 3, 'carport']);
+      s.special(1, 8.2, 3.5);
+      s.chain(-1, 3, ['fence']);
+      s.ob('boxes', 0, 6);
+      s.arcOver(0, 6);
+      s.ob('note', 0, 11);
+      s.ob('note', -1, 11);
+      s.coins(0, 12, 6);
     },
   },
   {
@@ -226,6 +301,38 @@ const RESIDENTIAL: Section[] = [
       s.ob('bins', -1, 6);
       s.coins(0, 1, 8);
       s.coins(1, 4, 5);
+    },
+  },
+  {
+    id: 'fence-grind',
+    title: 'Fence grind',
+    beats: 18,
+    build: (s) => {
+      s.chain(-1, 1, ['fence']);
+      s.chain(1, 6, ['fence', 3, 'fence']);
+      s.ob('boxes', 0, 4);
+      s.arcOver(0, 4);
+      s.ob('note', 0, 9);
+      s.ob('bins', 0, 14);
+      s.arcOver(0, 14);
+    },
+  },
+  {
+    id: 'moving-day',
+    title: 'Moving day',
+    beats: 20,
+    build: (s) => {
+      // Loading ramp up to a line of box trucks: jump truck to truck. High risk, high pay.
+      s.chain(0, 2, ['rampHi', 'truck', 2.5, 'truck', 2.5, 'truck']);
+      s.ob('ac', 0, 5.6, { y: 2.9 });
+      s.special(0, 8, 3.6);
+      s.ob('zombie', -1, 5, { from: -1 });
+      s.ob('sprinkler', 1, 6);
+      s.coins(1, 8, 6);
+      s.ob('bins', -1, 11);
+      s.arcOver(-1, 11);
+      s.ob('note', -1, 15);
+      s.ob('note', 0, 15);
     },
   },
   {
@@ -328,6 +435,20 @@ const LIVING: Section[] = [
     },
   },
   {
+    id: 'pillow-fort',
+    title: 'Pillow ramp',
+    beats: 14,
+    build: (s) => {
+      // Up the throw pillow, across the book stack, jump to the footstool (third height).
+      s.chain(0, 2, ['pillow', 'bookstack', 2.5, 'footstool']);
+      s.special(0, 4.4, 3.5);
+      s.ob('popup', -1, 4);
+      s.ob('cable', 1, 6);
+      s.arcOver(1, 6);
+      s.coins(-1, 7, 6);
+    },
+  },
+  {
     id: 'remote',
     title: 'The remote',
     beats: 14,
@@ -342,6 +463,21 @@ const LIVING: Section[] = [
       s.arcOver(0, 9);
     },
   },
+  {
+    id: 'tightrope',
+    title: 'Cable tightrope',
+    beats: 16,
+    build: (s) => {
+      // Jump onto the book stack, grind the charger cable to the next stack.
+      s.chain(1, 2, ['bookstack', 'tightrope', 'bookstack']);
+      s.ob('mug', -1, 3);
+      s.ob('popup', 0, 6);
+      s.coins(0, 3, 3, { y: -0.35 });
+      s.ob('cable', 0, 10);
+      s.ob('cable', -1, 10);
+      s.arcOver(0, 10);
+    },
+  },
   rest(6, 0),
   {
     id: 'cookie-wall',
@@ -352,6 +488,21 @@ const LIVING: Section[] = [
       s.coins(0, 2, 4);
       s.coins(0, 5, 3, { y: -0.35 });
       s.coins(1, 8, 5);
+    },
+  },
+  {
+    id: 'armrest',
+    title: 'Along the armrest',
+    beats: 16,
+    build: (s) => {
+      s.chain(-1, 2, ['pillow', 1.5, 'armrest']);
+      s.special(-1, 4.8, 3.6);
+      s.ob('mug', 0, 5);
+      s.ob('popup', 1, 8);
+      s.coins(1, 4, 4);
+      s.ob('cable', 0, 12);
+      s.ob('cable', 1, 12);
+      s.arcOver(1, 12);
     },
   },
   {
@@ -370,6 +521,20 @@ const LIVING: Section[] = [
       s.ob('cable', 0, 13);
       s.ob('cable', 1, 13);
       s.arcOver(-1, 13);
+    },
+  },
+  {
+    id: 'shelf-run',
+    title: 'Shelf run',
+    beats: 16,
+    build: (s) => {
+      // Book stairs (jump, jump, jump) to the shelves; or run under them on the rug.
+      s.chain(0, 2, ['book', 'bookstack', 2, 'shelf', 2.5, 'shelf']);
+      s.chain(1, 3, ['shelf', 2, 'shelf'], { coins: false });
+      s.coins(1, 3, 6);
+      s.ob('popup', -1, 6);
+      s.ob('cable', -1, 10);
+      s.arcOver(-1, 10);
     },
   },
   rest(6, -1),
@@ -467,6 +632,8 @@ export interface PlacedObstacle {
   len: number;
   /** Current lateral position, m (moves for entrances / the cart). */
   x: number;
+  /** Height of whatever it stands on (0 = floor), m. */
+  base: number;
   /** World speed along the track, m/s (boss projectiles come at you: < 0). */
   vz: number;
   def: ObstacleKind;
@@ -523,7 +690,7 @@ export interface Track {
 
 let nextId = 1;
 
-export function placeObstacle(kind: KindId, lane: Lane, z: number, opts: { from?: Lane; len?: number; vz?: number } = {}): PlacedObstacle {
+export function placeObstacle(kind: KindId, lane: Lane, z: number, opts: { from?: Lane; len?: number; vz?: number; y?: number } = {}): PlacedObstacle {
   const def: ObstacleKind = KINDS[kind];
   return {
     id: nextId++,
@@ -533,6 +700,7 @@ export function placeObstacle(kind: KindId, lane: Lane, z: number, opts: { from?
     z,
     len: opts.len ?? def.len,
     x: lane * LANE_W,
+    base: opts.y ?? 0,
     vz: opts.vz ?? 0,
     def,
     hit: false,
@@ -561,6 +729,25 @@ export function buildTrack(stage: StageDef): Track {
     sections.push({ id: sec.id, title: sec.title, z: base });
     sec.build({
       ob: (kind, lane, beat, opts) => obstacles.push(placeObstacle(kind, lane, at(beat), opts)),
+      chain: (lane, beat, items, opts = {}) => {
+        let z = at(beat);
+        for (const it of items) {
+          if (typeof it === 'number') {
+            z += it;
+            continue;
+          }
+          const k: ObstacleKind = KINDS[it];
+          obstacles.push(placeObstacle(it, lane, z));
+          if (opts.coins !== false && (k.ride || k.ramp)) {
+            for (let c = 0.8; c < k.len - 0.4; c += 2.2) {
+              const y = k.ramp ? (k.top ?? 0) * (c / k.len) : k.top ?? 0;
+              coins.push({ id: nextId++, lane, z: z + c, y, taken: false });
+            }
+          }
+          z += k.len;
+        }
+        return (z - base) / bl;
+      },
       coins: (lane, beat, count, opts = {}) => {
         const step = opts.step ?? 0.5;
         for (let i = 0; i < count; i++) {
