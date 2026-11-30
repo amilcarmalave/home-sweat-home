@@ -623,6 +623,51 @@ function makeExtra(kind: KindId, len: number): THREE.Object3D | null {
       } else g.add(box(0.03, 0.6, 0.03, std('#111'), 0.4, 0.8, -len + 0.2, false));
       return g;
     }
+    case 'gantry': {
+      // An overhead sign on a gantry: it only matters if you're up on the roofs.
+      const t = once('gantry', () => tex.sign(['LOW CLEARANCE', 'yes, you up there'], '#1e7f55', '#ffffff', 512, 160));
+      const steel = std('#7d858c', 0.4, { metalness: 0.7 });
+      g.add(box(2.1, 0.9, 0.12, [steel, steel, steel, steel, std('#fff', 0.6, { map: t }), steel], 0, 1.2 + 0.45, -0.3));
+      g.add(box(2.4, 0.12, 0.12, steel, 0, 2.15, -0.3, false));
+      return g;
+    }
+    case 'trampoline': {
+      const frame = std('#2b2f36', 0.5, { metalness: 0.4 });
+      const mat = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.0, 0.06, 28), std('#1a1a1a', 0.8));
+      mat.position.set(0, 0.34, -len / 2);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.08, 8, 28), std('#2f6fb0', 0.5));
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(0, 0.36, -len / 2);
+      g.add(mat, ring);
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2 + 0.4;
+        g.add(box(0.07, 0.36, 0.07, frame, Math.cos(a) * 1.0, 0.18, -len / 2 + Math.sin(a) * 1.0, false));
+      }
+      return g;
+    }
+    case 'traincar':
+    case 'engine': {
+      const eng = kind === 'engine';
+      const body = std(eng ? '#c0392b' : ['#2f6fb0', '#f2b632', '#27ae60'][(Math.random() * 3) | 0], 0.35, { metalness: 0.2 });
+      const h = eng ? 1.9 : 1.45;
+      g.add(rbox(1.7, h - 0.35, len - 0.3, 0.15, body, 0, 0.35 + (h - 0.35) / 2, -len / 2));
+      if (eng) {
+        const boiler = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, len * 0.55, 18), std('#222', 0.4, { metalness: 0.5 }));
+        boiler.rotation.x = Math.PI / 2;
+        boiler.position.set(0, 1.2, -len * 0.7);
+        const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.28, 0.6, 12), std('#222', 0.4));
+        stack.position.set(0, 2.1, -len + 0.6);
+        g.add(boiler, stack);
+      }
+      for (let z = 0.6; z < len - 0.2; z += 1.4) for (const x of [-0.75, 0.75]) {
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.1, 14), std('#c9a24a', 0.3, { metalness: 0.8 }));
+        w.rotation.z = Math.PI / 2;
+        w.position.set(x, 0.28, -z);
+        g.add(w);
+      }
+      g.add(box(0.3, 0.1, 0.3, std('#333'), 0, 0.3, 0.12, false));
+      return g;
+    }
     case 'icewall':
     case 'latefee': {
       const ice = kind === 'icewall';

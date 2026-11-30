@@ -96,8 +96,10 @@ export class RunnerSim {
   readonly stages: StageDef[];
   stageIndex = 0;
   track!: Track;
-  /** Obstacles that move along the track (boss projectiles); not sorted. */
+  /** Obstacles that move along the track (traffic, convoys, boss projectiles); not sorted. */
   dyn: Obs[] = [];
+  /** Coins riding on convoys. */
+  dynCoins: import('./content').PlacedCoin[] = [];
   boss: Boss | null = null;
   phase: Phase = 'countdown';
   phaseTime = 0;
@@ -229,6 +231,7 @@ export class RunnerSim {
     this.stageIndex = i;
     this.track = buildTrack(this.stages[i]);
     this.dyn = [];
+    this.dynCoins = [];
     this.boss = null;
     this.d = 0;
     this.lane = 0;
@@ -474,13 +477,22 @@ export class RunnerSim {
         this.grounded = true;
         this.airT = 0;
         this.emit({ type: 'land', vy: impact });
-        if (this.jumpBufferT > 0) this.tryJump();
+        if (this.jumpBufferT > 0 && !this.support?.def.spring) this.tryJump();
       }
     } else {
       this.y = this.groundH;
       this.airT = 0;
     }
     this.jumpBufferT = Math.max(0, this.jumpBufferT - dt);
+    // Trampolines launch you, whether you land on one or run onto it.
+    const spring = this.grounded ? this.support?.def.spring : undefined;
+    if (spring) {
+      this.vy = spring;
+      this.grounded = false;
+      this.airT = TUNE.coyote;
+      this.emit({ type: 'jump' });
+      this.emit({ type: 'bonus', points: this.award(40), label: 'BOING!' });
+    }
 
     this.collide(prevD);
     this.collect();
@@ -530,13 +542,26 @@ export class RunnerSim {
       }
     }
     // Movers join the road about 3.5 s before they meet you, placed so they arrive on time.
+    // A convoy joins all at once (one shared timing), so its gaps stay as designed.
     const mv = this.track.movers;
     const v = Math.max(6, this.speed || this.stage.baseSpeed);
     while (mv.length && (mv[0].meet! - this.d) / v < TUNE.moverLead) {
-      const o = mv.shift()!;
-      o.z = o.meet! - o.vz * ((o.meet! - this.d) / v);
-      this.dyn.push(o);
+      const first = mv[0];
+      const tMeet = (first.meet! - this.d) / v;
+      const take = first.group === undefined ? [mv.shift()!] : this.takeGroup(mv, first.group);
+      for (const o of take) {
+        o.z = o.meet! - o.vz * tMeet;
+        this.dyn.push(o);
+      }
+      if (first.group !== undefined) {
+        for (const c of this.takeGroup(this.track.moverCoins, first.group)) {
+          c.z = c.meet! - (c.vz ?? 0) * tMeet;
+          this.dynCoins.push(c);
+        }
+      }
     }
+    for (const c of this.dynCoins) c.z += (c.vz ?? 0) * dt;
+    this.dynCoins = this.dynCoins.filter((c) => c.z > this.d - 10 && !c.taken);
     for (const o of this.dyn) {
       o.z += o.vz * dt;
       // The tell: headlights, horn and chevrons for anything coming at you.
@@ -549,6 +574,12 @@ export class RunnerSim {
       }
     }
     this.dyn = this.dyn.filter((o) => o.z + o.len > this.d - 15);
+  }
+
+  private takeGroup<T extends { group?: number }>(list: T[], group: number): T[] {
+    const out: T[] = [];
+    for (let i = list.length - 1; i >= 0; i--) if (list[i].group === group) out.unshift(...list.splice(i, 1));
+    return out;
   }
 
   private lateral(x: number, half: number): boolean {
@@ -795,9 +826,8 @@ export class RunnerSim {
       const center = 0.7 + c.y;
       return (magnet && this.boosting) || (center >= this.y - 0.3 && center <= this.y + h + 0.3);
     };
-    for (const c of this.track.coins) {
-      if (c.z > this.d + 1) break;
-      if (c.z < this.d - 1 || !reach(c, true)) continue;
+    for (const c of [...this.track.coins.filter((x) => x.z <= this.d + 1 && x.z >= this.d - 1), ...this.dynCoins]) {
+      if (!reach(c, true)) continue;
       c.taken = true;
       this.coins++;
       this.bumpCombo();

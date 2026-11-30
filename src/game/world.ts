@@ -1112,6 +1112,12 @@ export class World {
       obj.position.set(c.lane * LW, 0.7 + c.y, -c.z);
       this.addLive(c.id, obj, 'coin', c);
     }
+    for (const c of sim.dynCoins) {
+      if (c.taken || this.live.has(c.id)) continue;
+      const obj = indoor ? makeCap() : makeCoin();
+      obj.position.set(c.lane * LW, 0.7 + c.y, -c.z);
+      this.addLive(c.id, obj, 'coin', c);
+    }
     for (const c of sim.track.specials) {
       if (c.z > d + VIEW_AHEAD) break;
       if (c.z < d - 3 || c.taken || this.live.has(c.id)) continue;
@@ -1125,6 +1131,7 @@ export class World {
       let remove = false;
       if (l.kind !== 'obstacle') {
         const c = l.ref as PlacedCoin;
+        if (c.vz && !c.taken) l.obj.position.z = -c.z;
         l.obj.rotation.y = t * (l.kind === 'special' ? 1.6 : 3) + c.z * 0.4;
         if (l.kind === 'special' && !c.taken) {
           l.obj.position.y = 0.7 + c.y + Math.sin(t * 3) * 0.12;
@@ -1251,7 +1258,8 @@ export class World {
     if (!c) return;
     const outdoor = sim.stage.setting === 'outdoor';
     const far = outdoor ? 16 : 20;
-    const near = outdoor ? 2.2 : 4.4;
+    // Hang further back while you're up on the roofs, so it never fills the bottom of the view.
+    const near = (outdoor ? 2.2 : 4.4) + sim.groundH * 2.2;
     const want = sim.caughtT > 0 ? (outdoor ? 0.6 : 2.2) : sim.chase > 0 ? near + (far - near) * (1 - sim.chase) : 40;
     // Bursts in fast from behind the camera, then hangs on; drifts back as the chase cools.
     const rate = want < this.chaserBack ? (sim.caughtT > 0 ? 12 : 7) : 1.5;

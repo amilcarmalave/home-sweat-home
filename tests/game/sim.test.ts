@@ -267,6 +267,37 @@ describe('things that come at you', () => {
   });
 });
 
+describe('the high road', () => {
+  test('jump onto a traffic jam and run along the roofs for a long way', () => {
+    const sim = start(oneStage(null, { build: (s) => s.convoy(0, 2, ['car', 0.3, 'car', 0.3, 'car', 0.3, 'car', 0.3, 'car', 0.3, 'car'], 4) }));
+    let onRoof = 0;
+    let jumped = false;
+    const ev = runUntil(sim, 30 + 2 * 6 + 60, (s) => {
+      if (s.support?.kind === 'car') onRoof += DT;
+      const rear = s.dyn.filter((o) => o.kind === 'car').sort((a, c) => a.z - c.z)[0];
+      if (!jumped && rear && s.grounded && rear.z - s.d < 2.6 && rear.z > s.d) {
+        jumped = true;
+        return frame(['jump']);
+      }
+      return frame();
+    });
+    expect(has(ev, 'hit')).toBe(false);
+    expect(onRoof).toBeGreaterThan(2.5);
+    expect(sim.coins).toBeGreaterThan(5);
+  });
+
+  test('a trampoline launches you onto the carport roofs', () => {
+    const sim = start(oneStage(null, { build: (s) => { s.ob('trampoline', 0, 1); s.chain(0, 2.2, ['carport']); } }));
+    let maxY = 0;
+    runUntil(sim, 30 + 6 + 2.4 + 8, (s) => {
+      maxY = Math.max(maxY, s.y);
+      return frame();
+    });
+    expect(maxY).toBeGreaterThan(3.2);
+    expect(sim.groundH).toBeCloseTo(2.9, 1);
+  });
+});
+
 describe('platforms', () => {
   test('run up a ramp onto the van, jump to the bus top deck', () => {
     const sim = start(oneStage(null, { build: (s) => s.chain(0, 0, ['ramp', 'van', 1.5, 'bus']) }));
@@ -365,6 +396,8 @@ describe('content', () => {
       const t = buildTrack(s);
       for (const sp of t.specials) {
         const under = t.obstacles.filter((o) => o.lane === sp.lane && (o.def.ride || o.def.ramp || o.def.stomp) && sp.z >= o.z - 3 && sp.z <= o.z + o.len + 5);
+        // A convoy in that lane counts: you ride it toward the find.
+        under.push(...t.movers.filter((o) => o.lane === sp.lane && o.def.ride && o.vz > 0 && o.meet! <= sp.z && sp.z - o.meet! < 80));
         const floor = Math.max(0, ...under.map((o) => o.base + (o.def.top ?? 0)));
         // Reachable with a jump from that surface (peak ≈ 1.9 m; the coin can touch your head).
         expect(sp.y - floor).toBeLessThan(2.2);

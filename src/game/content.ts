@@ -32,6 +32,8 @@ export interface ObstacleKind {
   vehicle?: boolean;
   /** Rolls as it moves (carts, bins, oranges). */
   rolls?: boolean;
+  /** Launches you upward at this speed when you land on it (trampolines). */
+  spring?: number;
   /** Slopes from the floor (its base) up to `top` along its length: run up it, never a hit. */
   ramp?: boolean;
   /** Up in the air (carport, shelf): stand on top or run underneath, never a hit. */
@@ -132,6 +134,11 @@ export const KINDS = {
   toycar: { type: 'low', len: 1.4, top: 0.6, label: 'Wind-up toy car' },
   orange: { type: 'low', rolls: true, len: 0.9, top: 0.85, label: 'Rolling orange' },
   rccar: { type: 'low', len: 1.6, top: 0.55, label: 'RC car', clearWord: 'HOPPED IT' },
+  // ----- The high road -----
+  gantry: { type: 'high', len: 0.6, bottom: 1.2, label: 'Overhead sign', clearWord: 'HEADS DOWN' },
+  trampoline: { type: 'low', len: 2.4, top: 0.35, ride: true, spring: 15.5, label: 'Backyard trampoline' },
+  traincar: { type: 'block', len: 5, top: 1.45, ride: true, bonus: 60, bonusLabel: 'ALL ABOARD', label: 'Toy train' },
+  engine: { type: 'block', len: 4, top: 1.9, ride: true, bonus: 100, bonusLabel: 'ENGINE ROOM', label: 'Toy locomotive' },
   // ----- Boss projectiles -----
   icewall: { type: 'block', len: 0.6, top: 2.6, label: 'Ice wall' },
   icecube: { type: 'low', len: 0.6, top: 0.6, label: 'Ice cube' },
@@ -162,6 +169,13 @@ export interface SectionBuilder {
    * (headlights, horn, lane chevrons) about 1.6 s before it arrives.
    */
   mover(kind: KindId, lane: Lane, beat: number, vz: number): void;
+  /**
+   * A moving platform: pieces (kinds, or numbers for gaps in metres) end to end in one lane,
+   * all travelling at `vz` (positive = your way, slower than you: you catch it and run along
+   * it). Its rear meets you on `beat`. Coins ride along on top; `attach` puts things on the
+   * roofs (AC units, signs) at metres from the rear.
+   */
+  convoy(lane: Lane, beat: number, items: (KindId | number)[], vz: number, attach?: { kind: KindId; at: number }[]): void;
   /**
    * Pieces end to end in one lane from `beat`: kinds, or numbers for gaps in metres.
    * Puts coins along the top of every platform, ramp and rail. Returns the end beat.
@@ -235,6 +249,7 @@ export function mirrored(sec: Section, id = `${sec.id}~m`): Section {
         ob: (kind, lane, beat, opts) => s.ob(kind, flip(lane), beat, opts && { ...opts, from: opts.from === undefined ? undefined : flip(opts.from) }),
         chain: (lane, beat, items, opts) => s.chain(flip(lane), beat, items, opts),
         mover: (kind, lane, beat, vz) => s.mover(kind, flip(lane), beat, vz),
+        convoy: (lane, beat, items, vz, attach) => s.convoy(flip(lane), beat, items, vz, attach),
         coins: (lane, beat, count, opts) => s.coins(flip(lane), beat, count, opts),
         arcOver: (lane, beat, y) => s.arcOver(flip(lane), beat, y),
         special: (lane, beat, y) => s.special(flip(lane), beat, y),
@@ -351,6 +366,59 @@ export const RESIDENTIAL: Section[] = [
       s.coins(-1, 9, 6);
       s.ob('sprinkler', -1, 13);
       s.ob('sprinkler', 0, 13);
+    },
+  },
+  {
+    id: 'traffic-jam',
+    title: 'Traffic jam',
+    beats: 22,
+    build: (s) => {
+      // Two lanes of bumper-to-bumper cars crawling your way: jump on and run along the roofs.
+      // The third lane has oncoming traffic, so the roofs are the safe road.
+      s.convoy(-1, 3, ['car', 0.3, 'car', 0.3, 'van', 0.3, 'car', 0.3, 'car', 0.3, 'van', 0.3, 'car', 0.3, 'car'], 4);
+      s.convoy(0, 4, ['car', 0.3, 'car', 0.3, 'car', 2.5, 'van', 0.3, 'car', 0.3, 'car', 0.3, 'car'], 4);
+      s.mover('car', 1, 7, -9);
+      s.mover('van', 1, 12, -8);
+      s.mover('car', 1, 17, -10);
+      s.coins(1, 1, 4);
+    },
+  },
+  {
+    id: 'convoy',
+    title: 'Moving-day convoy',
+    beats: 26,
+    build: (s) => {
+      // Up the loading ramp onto a truck convoy (third height). Jump the gaps, duck the gantry
+      // signs, hop the AC units. Fall off and you're back in the traffic.
+      s.chain(0, 1, ['rampHi']);
+      const after = 1 + 10 / 6;
+      s.convoy(0, after, ['truck', 0.3, 'truck', 3.2, 'truck', 0.3, 'truck', 3.4, 'truck', 0.3, 'truck'], 5, [
+        { kind: 'ac', at: 9 },
+        { kind: 'ac', at: 30 },
+      ]);
+      s.ob('gantry', 0, after + 6, { y: 2.9 });
+      s.ob('gantry', 0, after + 13, { y: 2.9 });
+      s.special(0, after + 15.5, 3.6);
+      s.mover('car', -1, 6, -10);
+      s.mover('bus', 1, 9, -8);
+      s.mover('car', -1, 13, -10);
+      s.mover('van', 1, 17, -9);
+      s.mover('car', -1, 21, -10);
+    },
+  },
+  {
+    id: 'backyard-bounce',
+    title: 'Backyard bounce',
+    beats: 18,
+    build: (s) => {
+      // A trampoline launches you onto the garage-roof run; switch lanes up there.
+      s.ob('trampoline', 1, 3);
+      s.chain(1, 4.2, ['carport', 2.5, 'carport', 2.5, 'carport']);
+      s.chain(0, 7, ['carport', 3, 'carport']);
+      s.special(0, 9.5, 3.5);
+      s.mover('cart', -1, 6, -7);
+      s.mover('car', 0, 13, -9);
+      s.coins(-1, 9, 6);
     },
   },
   rest(8, -1),
@@ -587,6 +655,21 @@ export const LIVING: Section[] = [
       s.arcOver(0, 10);
     },
   },
+  {
+    id: 'toy-train',
+    title: 'The toy train',
+    beats: 22,
+    build: (s) => {
+      // A toy train trundles along the rug: jump aboard and run its length; RC cars come the
+      // other way on the open lanes.
+      s.convoy(0, 3, ['traincar', 0.4, 'traincar', 0.4, 'traincar', 0.4, 'traincar', 2.6, 'traincar', 0.4, 'traincar', 0.4, 'engine'], 4.5);
+      s.mover('rccar', -1, 7, -12);
+      s.mover('rccar', 1, 10, -12);
+      s.mover('toycar', -1, 14, -9);
+      s.mover('rccar', 1, 17, -12);
+      s.coins(1, 1, 4);
+    },
+  },
   rest(6, 0),
   {
     id: 'cookie-wall',
@@ -760,6 +843,8 @@ export interface PlacedObstacle {
   base: number;
   /** For movers: where (track z) it meets the runner. */
   meet?: number;
+  /** Movers in one group (a convoy) join the road together. */
+  group?: number;
   /** A warning was given for it. */
   warned?: boolean;
   /** World speed along the track, m/s (boss projectiles come at you: < 0). */
@@ -783,6 +868,10 @@ export interface PlacedCoin {
   z: number;
   y: number;
   taken: boolean;
+  /** Coins riding on a convoy. */
+  vz?: number;
+  meet?: number;
+  group?: number;
 }
 
 export interface PlacedSpecial extends PlacedCoin {
@@ -809,6 +898,8 @@ export interface Track {
   obstacles: PlacedObstacle[];
   /** Movers not yet on the road, sorted by meeting point. */
   movers: PlacedObstacle[];
+  /** Coins riding on convoys, not yet on the road. */
+  moverCoins: PlacedCoin[];
   coins: PlacedCoin[];
   specials: PlacedSpecial[];
   zones: Zone[];
@@ -852,6 +943,7 @@ export function buildTrack(stage: StageDef): Track {
   const bl = beatLen(stage);
   const obstacles: PlacedObstacle[] = [];
   const movers: PlacedObstacle[] = [];
+  const moverCoins: PlacedCoin[] = [];
   const coins: PlacedCoin[] = [];
   const specials: PlacedSpecial[] = [];
   const zones: Zone[] = [];
@@ -876,6 +968,33 @@ export function buildTrack(stage: StageDef): Track {
         const o = placeObstacle(kind, lane, at(beat), { vz });
         o.meet = at(beat);
         movers.push(o);
+      },
+      convoy: (lane, beat, items, vz, attach = []) => {
+        const group = nextId++;
+        const z0 = at(beat);
+        let off = 0;
+        for (const it of items) {
+          if (typeof it === 'number') {
+            off += it;
+            continue;
+          }
+          const k: ObstacleKind = KINDS[it];
+          const o = placeObstacle(it, lane, z0 + off, { vz });
+          o.meet = z0 + off;
+          o.group = group;
+          movers.push(o);
+          if (k.ride) for (let c = 0.8; c < k.len - 0.4; c += 2.2) moverCoins.push({ id: nextId++, lane, z: z0 + off + c, y: k.top ?? 0, taken: false, vz, meet: z0 + off + c, group });
+          // Things on the roof at that height.
+          for (const a of attach) {
+            if (a.at >= off && a.at < off + k.len) {
+              const x = placeObstacle(a.kind, lane, z0 + a.at, { vz, y: k.top ?? 0 });
+              x.meet = z0 + a.at;
+              x.group = group;
+              movers.push(x);
+            }
+          }
+          off += k.len;
+        }
       },
       chain: (lane, beat, items, opts = {}) => {
         let z = at(beat);
@@ -917,7 +1036,8 @@ export function buildTrack(stage: StageDef): Track {
   const length = base + 20;
   obstacles.sort((a, b) => a.z - b.z);
   movers.sort((a, b) => a.meet! - b.meet!);
+  moverCoins.sort((a, b) => a.meet! - b.meet!);
   coins.sort((a, b) => a.z - b.z);
   specials.sort((a, b) => a.z - b.z);
-  return { stage, beatLen: bl, obstacles, movers, coins, specials, zones, sections, bossStart, bossEnd, length };
+  return { stage, beatLen: bl, obstacles, movers, moverCoins, coins, specials, zones, sections, bossStart, bossEnd, length };
 }
