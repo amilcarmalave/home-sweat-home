@@ -38,3 +38,7 @@ Every input is an adapter that sends the same game actions (`src/input/actions.t
 Phone and laptop must be on the same Wi-Fi (not a guest network) with no VPN. Press **D** on the display for settings, recording and performance details.
 
 Design: `docs/superpowers/specs/2026-11-29-home-sweat-home-design.md`
+
+## Credits
+
+3D models and sound effects are by [Kenney](https://www.kenney.nl), released under CC0. See [public/models/CREDITS.md](public/models/CREDITS.md).

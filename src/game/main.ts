@@ -5,6 +5,7 @@ import { TouchActions } from '../input/touchActions';
 import type { RunnerLook } from './art';
 import type { Prompt } from './boss';
 import { Music } from './music';
+import { preloadModels } from './assets';
 import { dealPlace, patternStage } from './dealer';
 import { SESSIONS, type SessionDef } from './session';
 import { RADIO_POOLS, SPEAKER, storyStage } from './story';
@@ -721,6 +722,26 @@ function advance(dt: number, now: number) {
 }
 show('start');
 $('boostHint').textContent = control('boost').toUpperCase();
+// Load the CC0 models; the buttons wait (briefly) so the first place is built with them.
+{
+  const btns = ['storyBtn', 'startBtn', 'fullBtn'].map((id) => $<HTMLButtonElement>(id));
+  const label = btns[0].querySelector('small');
+  const was = label?.textContent ?? '';
+  btns.forEach((b) => (b.disabled = true));
+  const done = () => {
+    btns.forEach((b) => (b.disabled = false));
+    if (label) label.textContent = was;
+    sim = makeSim(mode, startStage);
+    world.resetStage();
+  };
+  const timeout = window.setTimeout(done, 12000);
+  void preloadModels((n, total) => {
+    if (label) label.textContent = `loading the neighbourhood… ${Math.round((n / total) * 100)}%`;
+  }).then(() => {
+    window.clearTimeout(timeout);
+    done();
+  });
+}
 requestAnimationFrame(frame);
 
 // Handy in the console / for automated checks.

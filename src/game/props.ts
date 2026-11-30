@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { makeSalesman, tex } from './art';
+import { hasModel, model, pick } from './assets';
 import type { KindId, SpecialKind } from './content';
 
 /**
@@ -816,7 +817,98 @@ export function makeScreenBossBody(kind: 'jumbotron' | 'fridge' | 'bills', scree
   return g;
 }
 
+/** Kenney models for set pieces, fitted to the gameplay box. Null = use the hand-built mesh. */
+let seedN = 0;
+function modelFor(kind: KindId, len: number): THREE.Object3D | null {
+  const n = seedN++;
+  // Kenney vehicles face +z; ours drive toward −z with the rear at z = 0.
+  const v = (key: string, w: number, h: number) => model(`cars/${key}`, { w, h, len, stretch: true, rotateY: Math.PI });
+  switch (kind) {
+    case 'car':
+      return v(pick(['sedan', 'hatchback-sports', 'suv', 'taxi', 'police', 'sedan'], n * 7), 1.9, 1.2);
+    case 'van': {
+      const g = v('delivery', 2.05, 1.55);
+      if (g) addVanExtras(g, len);
+      return g;
+    }
+    case 'truck':
+      return v(pick(['truck', 'garbage-truck'], n), 2.1, 2.95);
+    case 'boxes': {
+      if (!hasModel('furniture/cardboardBoxClosed')) return null;
+      const g = new THREE.Group();
+      for (const [x, y, s] of [[-0.42, 0, 0.75], [0.42, 0, 0.7], [0, 0.42, 0.5]] as const) {
+        const b = model('furniture/cardboardBoxClosed', { w: s, h: s * 0.66, anchor: 'center' })!;
+        b.position.set(x, y, -0.55);
+        b.rotation.y = (x + y) * 2;
+        g.add(b);
+      }
+      g.add(box(0.28, 0.28, 0.01, M.sticky, -0.4, 0.3, -0.14, false));
+      return g;
+    }
+    case 'bins': {
+      if (!hasModel('furniture/trashcan')) return null;
+      const g = new THREE.Group();
+      for (const x of [-0.45, 0.45]) {
+        const b = model('furniture/trashcan', { w: 0.75, h: 0.95, stretch: true, anchor: 'center' })!;
+        b.position.set(x, 0, -0.45);
+        g.add(b);
+      }
+      return g;
+    }
+    case 'mug': {
+      const m = model('food/mug', { h: 3.2, anchor: 'center' });
+      if (m) m.position.z = -len / 2;
+      if (!m) return null;
+      const g = new THREE.Group();
+      g.add(m);
+      return g;
+    }
+    case 'orange': {
+      const m = model('food/orange', { h: 0.85, anchor: 'center' });
+      if (!m) return null;
+      const g = new THREE.Group();
+      const r = new THREE.Group();
+      r.position.set(0, 0.42, -0.45);
+      m.position.y = -0.42;
+      r.add(m);
+      r.userData.roller = 0.42;
+      g.add(r);
+      g.userData.roll = r;
+      return g;
+    }
+    case 'toaster':
+      return model('furniture/toaster', { w: 2.0, h: 2.95, len, stretch: true, rotateY: Math.PI });
+    case 'bookstack':
+    case 'book': {
+      if (!hasModel('furniture/books')) return null;
+      return null;
+    }
+  }
+  return null;
+}
+
+/** The van's "sorry we missed you" notes and hazard lights, on top of a model. */
+function addVanExtras(g: THREE.Group, len: number) {
+  const hz = [-0.92, 0.92].map((x) => box(0.12, 0.1, 0.04, std('#f90', 0.4, { emissive: '#ffa000', emissiveIntensity: 1 }), x, 1.3, 0.04, false));
+  g.add(...hz);
+  g.userData.hazards = hz;
+  const noteTex = once('note-small', () => tex.sign(['Sorry we', 'missed you'], '#ffe25a', '#3a3320', 256, 256));
+  const notes: THREE.Mesh[] = [];
+  for (let i = 0; i < 6; i++) {
+    const n = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.4), std('#fff', 0.9, { map: noteTex, side: THREE.DoubleSide }));
+    n.position.set(-0.8 + (i % 3) * 0.8, 1.58, -0.5 - Math.floor(i / 3) * (len / 3));
+    n.rotation.x = -Math.PI / 2;
+    n.userData.home = n.position.clone();
+    n.userData.seed = i * 1.7;
+    notes.push(n);
+    g.add(n);
+  }
+  g.userData.notes = notes;
+}
+
 export function makeObstacle(kind: KindId, len: number): THREE.Object3D {
+  const fromModel = modelFor(kind, len);
+  if (fromModel) return fromModel;
   const surf = makeSurface(kind, len) ?? makeExtra(kind, len);
   if (surf) return surf;
   const g = new THREE.Group();
@@ -1409,6 +1501,23 @@ function alienHead(scale = 1): THREE.Group {
 
 /** A Grabber in a terrible human disguise: trench coat, hat, fake moustache, name tag. Faces +z. */
 export function makeGrabber(): THREE.Group {
+  const m = model('characters/character-alien', { h: 1.55, anchor: 'center' });
+  if (m) {
+    // The Kenney alien walking at you, in a hat and a "HELLO I AM DAVE" tag.
+    const g = new THREE.Group();
+    g.add(m);
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.04, 18), ALIEN.hat);
+    brim.position.y = 1.55;
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.21, 0.2, 16), ALIEN.hat);
+    crown.position.y = 1.66;
+    const tag = once('dave', () => tex.sign(['HELLO', 'I AM DAVE'], '#ffffff', '#c0262d', 128, 96));
+    const t = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.17), std('#fff', 0.7, { map: tag }));
+    t.position.set(0.1, 0.95, 0.24);
+    g.add(brim, crown, t);
+    g.userData.mixer = m.userData.mixer;
+    g.userData.walker = m;
+    return g;
+  }
   const g = new THREE.Group();
   const coat = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 1.1, 14), ALIEN.coat);
   coat.position.y = 0.75;

@@ -6,6 +6,7 @@ import type { PlacedCoin, PlacedObstacle, Track } from './content';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { makeAgencyVan, makeMothership, makePowerGear, makePowerPickup, makeRevealHead } from './props';
+import { hasModel, model, pick, play } from './assets';
 import { box, makeBillsBoss, makeCar, makeDog, makeFridgeBoss, makeGolfCart, makeLateFee, makeObstacle, makePerson, makePetDoor, makeRoboVac, makeSpecial, makeTvOnStand, std, TvScreen } from './props';
 import { transitionBetween } from './session';
 import { TUNE, type RunnerSim } from './sim';
@@ -24,6 +25,22 @@ interface Env {
 }
 
 const HOUSE_COLORS = ['#c9d6df', '#e8d8b8', '#b9cfb0', '#e6c3b3', '#d8d0e6', '#f0e6c8'];
+
+/** A bystander: an animated Kenney character if loaded, else a hand-built one. */
+const CHARS = ['character-male-a', 'character-male-b', 'character-male-c', 'character-male-d', 'character-male-e', 'character-female-a', 'character-female-b', 'character-female-c', 'character-female-d', 'character-female-e', 'character-worker'];
+function person(k: number, fallback: THREE.Object3D[]): THREE.Object3D {
+  const m = model(`characters/${pick(CHARS, k * 3)}`, { h: 1.75, anchor: 'center' });
+  if (m) {
+    // A wrapper so the walker code can turn it; the model inside faces +z.
+    const g = new THREE.Group();
+    g.add(m);
+    g.userData.walker = m;
+    return g;
+  }
+  const p = fallback[(k * 3) % fallback.length].clone();
+  p.userData.legs = [p.children[0], p.children[2]];
+  return p;
+}
 
 function residentialEnv(track: Track, dusk = false): Env {
   const g = new THREE.Group();
@@ -77,11 +94,20 @@ function residentialEnv(track: Track, dusk = false): Env {
     for (const side of [-1, 1]) {
       k++;
       const x = side * (17.5 + ((k * 7) % 3));
-      const house = templates[(k * 5) % templates.length].clone();
-      house.position.set(x, 0, -z);
-      // Templates face +x; turn the right-hand houses to face the road.
-      house.rotation.y = side > 0 ? Math.PI : 0;
-      g.add(house);
+      const kenney = hasModel('suburban/building-type-a')
+        ? model(`suburban/building-type-${'abcdefghijklmnopqrstu'[(k * 7) % 21]}`, { len: 12, anchor: 'center', rotateY: side > 0 ? -Math.PI / 2 : Math.PI / 2 })
+        : null;
+      if (kenney) {
+        // Kenney houses face +z; turned to face the road, set back behind the front yard.
+        kenney.position.set(x, 0, -z);
+        g.add(kenney);
+      } else {
+        const house = templates[(k * 5) % templates.length].clone();
+        house.position.set(x, 0, -z);
+        // Templates face +x; turn the right-hand houses to face the road.
+        house.rotation.y = side > 0 ? Math.PI : 0;
+        g.add(house);
+      }
       // Hedge or picket fence along the sidewalk; a driveway with a parked car every third lot.
       if (k % 3 === 0) {
         const drive = new THREE.Mesh(new THREE.PlaneGeometry(6.5, 3.4), concrete);
@@ -89,14 +115,19 @@ function residentialEnv(track: Track, dusk = false): Env {
         drive.position.set(side * 10.3, 0.02, -z - 6);
         drive.receiveShadow = true;
         g.add(drive);
-        const car = makeCar(4.2);
+        const car = model(`cars/${pick(['sedan', 'suv', 'hatchback-sports', 'van'], k)}`, { len: 4.4, anchor: 'center', rotateY: 0 }) ?? makeCar(4.2);
         car.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
-        car.position.set(side * 9.0, 0, -z - 6);
+        car.position.set(side * 9.4, 0, -z - 6);
         g.add(car);
       } else if (k % 3 === 1) g.add(box(1.1, 1.1, 12, hedgeMat, side * 7.8, 0.55, -z));
       else for (let p = -5; p <= 5; p += 0.6) g.add(box(0.1, 0.9, 0.1, fenceMat, side * 7.6, 0.45, -z + p, false));
       // Tree: trunk and a two-part crown.
-      if (k % 2) {
+      const tree = k % 2 ? model(k % 4 === 1 ? 'suburban/tree-large' : 'suburban/tree-small', { h: k % 4 === 1 ? 7.5 : 5.5, anchor: 'center' }) : null;
+      if (tree) {
+        tree.position.set(side * 9.5, 0, -z - 9);
+        tree.rotation.y = k;
+        g.add(tree);
+      } else if (k % 2) {
         const tz = -z - 9;
         g.add(box(0.35, 2.8, 0.35, trunkMat, side * 9.5, 1.4, tz));
         const crowns: [number, number][] = [
@@ -124,8 +155,7 @@ function residentialEnv(track: Track, dusk = false): Env {
       }
       // Bystanders on the sidewalk: some stroll, some stand and watch you go by.
       if (k % 2 === 0 || k % 5 === 1) {
-        const p = people[(k * 3) % people.length].clone();
-        p.userData.legs = [p.children[0], p.children[2]];
+        const p = person(k, people);
         const walk = k % 3 !== 0;
         p.position.set(side * (5.1 + ((k * 11) % 10) / 10), 0.12, -z - ((k * 13) % 15));
         p.rotation.y = walk ? (k % 2 ? 0 : Math.PI) : side > 0 ? -Math.PI / 2 : Math.PI / 2;
@@ -145,14 +175,21 @@ function residentialEnv(track: Track, dusk = false): Env {
         const z = -w.obj.position.z;
         if (Math.abs(z - d) > 110) continue;
         const legs = w.obj.userData.legs as THREE.Object3D[] | undefined;
+        const kenney = w.obj.userData.walker as THREE.Object3D | undefined;
+        if (kenney) {
+          play(kenney, w.dir ? 'walk' : Math.abs(z - d) < 14 ? 'emote-yes' : 'idle', w.dir ? w.speed * 0.9 : 1);
+          (kenney.userData.mixer as THREE.AnimationMixer).update(dt);
+        }
         if (w.dir) {
           w.obj.position.z -= w.dir * w.speed * dt;
+          // Walking toward −z means facing −z.
+          if (kenney) w.obj.rotation.y = w.dir > 0 ? Math.PI : 0;
           legs?.forEach((l, i) => (l.rotation.x = Math.sin(t * 6 * w.speed + w.phase + i * Math.PI) * 0.5));
-          w.obj.position.y = 0.12 + Math.abs(Math.sin(t * 6 * w.speed + w.phase)) * 0.04;
+          if (!kenney) w.obj.position.y = 0.12 + Math.abs(Math.sin(t * 6 * w.speed + w.phase)) * 0.04;
         } else {
           // Watching: turn to follow the runner.
           w.obj.rotation.y = Math.atan2(-w.obj.position.x, z - d);
-          w.obj.position.y = 0.12 + Math.abs(Math.sin(t * 2 + w.phase)) * 0.02;
+          if (!kenney) w.obj.position.y = 0.12 + Math.abs(Math.sin(t * 2 + w.phase)) * 0.02;
         }
       }
     },
@@ -313,7 +350,21 @@ function livingEnv(track: Track, petDoor = false): Env {
     const kind = i % 4;
     const grp = new THREE.Group();
     grp.position.set(side * 30, 0, -z);
-    if (kind === 0) {
+    // Kenney furniture faces +z; turn it to face the rug.
+    const face = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+    const fm =
+      kind === 0 ? model('furniture/loungeSofaLong', { len: 62, anchor: 'center', rotateY: face })
+      : kind === 1 ? model('furniture/lampRoundFloor', { h: 52, anchor: 'center' })
+      : kind === 2 ? model('furniture/bookcaseOpen', { h: 60, anchor: 'center', rotateY: face })
+      : model(i % 8 === 3 ? 'furniture/bear' : 'furniture/pottedPlant', { h: i % 8 === 3 ? 22 : 32, anchor: 'center', rotateY: face });
+    if (fm) {
+      grp.add(fm);
+      if (kind === 1) {
+        const light = new THREE.PointLight('#ffcf7a', 900, 90, 1.6);
+        light.position.set(-side * 4, 42, 0);
+        grp.add(light);
+      }
+    } else if (kind === 0) {
       // Sofa: 2.1 m long, 0.9 m tall at ×30 → we show a section.
       grp.add(box(22, 12, 60, velvet, 0, 6, 0));
       grp.add(box(7, 26, 60, velvetDark, side * 9, 13, 0));
@@ -358,6 +409,12 @@ function livingEnv(track: Track, petDoor = false): Env {
 
   // Coffee table straddling the rug, every 210 m: you run under it.
   for (let z = 120; z < L - 120; z += 210) {
+    const kt = model('furniture/tableCoffee', { w: 30, h: 14.6, len: 18, stretch: true, anchor: 'center' });
+    if (kt) {
+      kt.position.z = -z;
+      g.add(kt);
+      continue;
+    }
     const t = new THREE.Group();
     t.position.z = -z;
     t.add(box(30, 1.6, 18, wood, 0, 13.5, 0));
@@ -468,8 +525,21 @@ function downtownEnv(track: Track): Env {
       mat.map.repeat.set(w / 12, h / 24);
       mat.map.needsUpdate = true;
       const zc = -(z + w / 2);
-      g.add(box(D, h, w - 0.3, mat, x, h / 2, zc));
-      g.add(box(D + 0.4, 0.5, w - 0.1, roofTrim, x, h + 0.25, zc, false));
+      const tall = h > 26;
+      const bld = hasModel('commercial/building-a')
+        ? model(tall ? `commercial/building-skyscraper-${'abcde'[k % 5]}` : `commercial/building-${'abcdefghijklmn'[(k * 5) % 14]}`, { len: w - 0.3, anchor: 'center', rotateY: side > 0 ? -Math.PI / 2 : Math.PI / 2 })
+        : null;
+      if (bld) {
+        // Kenney buildings, front face set on the sidewalk line.
+        bld.updateMatrixWorld(true);
+        const bb = new THREE.Box3().setFromObject(bld);
+        const depth = bb.max.x - bb.min.x;
+        bld.position.set(side * (10.1 + depth / 2), 0, zc);
+        g.add(bld);
+      } else {
+        g.add(box(D, h, w - 0.3, mat, x, h / 2, zc));
+        g.add(box(D + 0.4, 0.5, w - 0.1, roofTrim, x, h + 0.25, zc, false));
+      }
       // Shopfront: glass band, awning, sign.
       const fx = x - side * (D / 2 + 0.05);
       g.add(box(0.1, 2.6, w - 1.2, glass, fx, 1.5, zc, false));
@@ -507,8 +577,7 @@ function downtownEnv(track: Track): Env {
   const walkers: { obj: THREE.Object3D; dir: number; speed: number; phase: number }[] = [];
   for (let z = -20, i = 0; z < L - 80; z += 6 + (i % 4) * 2, i++) {
     const side = i % 2 ? 1 : -1;
-    const p = people[(i * 5) % people.length].clone();
-    p.userData.legs = [p.children[0], p.children[2]];
+    const p = person(i * 5 + 1, people);
     p.userData.dynamic = true;
     const dir = i % 3 === 0 ? 0 : i % 2 ? 1 : -1;
     p.position.set(side * (5.2 + ((i * 7) % 30) / 10), 0.12, -z);
@@ -533,9 +602,19 @@ function walkerUpdate(walkers: { obj: THREE.Object3D; dir: number; speed: number
       if (w.dir) {
         w.obj.position.z -= w.dir * w.speed * dt;
         legs?.forEach((l, i) => (l.rotation.x = Math.sin(t * 6 * w.speed + w.phase + i * Math.PI) * 0.5));
-        w.obj.position.y = 0.12 + Math.abs(Math.sin(t * 6 * w.speed + w.phase)) * 0.04;
+        const kenney = w.obj.userData.walker as THREE.Object3D | undefined;
+        if (kenney) {
+          w.obj.rotation.y = w.dir > 0 ? Math.PI : 0;
+          play(kenney, 'walk', w.speed * 0.9);
+          (kenney.userData.mixer as THREE.AnimationMixer).update(dt);
+        } else w.obj.position.y = 0.12 + Math.abs(Math.sin(t * 6 * w.speed + w.phase)) * 0.04;
       } else {
         w.obj.rotation.y = Math.atan2(-w.obj.position.x, z - d);
+        const kenney = w.obj.userData.walker as THREE.Object3D | undefined;
+        if (kenney) {
+          play(kenney, 'idle');
+          (kenney.userData.mixer as THREE.AnimationMixer).update(dt);
+        }
       }
     }
   };
@@ -614,7 +693,26 @@ function kitchenEnv(track: Track, petDoor: boolean): Env {
       g.add(box(0.8, 5, 0.8, handle, side * 19.3, 20, -z + 6, false));
     }
   }
-  // Giant things on the counters.
+  // Giant things on the counters (Kenney appliances at 1/30 scale to you).
+  const appliances = ['furniture/kitchenCoffeeMachine', 'furniture/kitchenMicrowave', 'furniture/kitchenBlender', 'furniture/toaster', 'furniture/radio', 'food/carton', 'food/bowl-cereal'];
+  if (hasModel('furniture/kitchenMicrowave')) {
+    for (let z = 30, i = 0; z < L - 80; z += 55, i++) {
+      const side = i % 2 ? 1 : -1;
+      const key = appliances[i % appliances.length];
+      const a = model(key, { h: key.includes('Microwave') ? 11 : key.includes('bowl') ? 5 : 14, anchor: 'center', rotateY: side > 0 ? -Math.PI / 2 : Math.PI / 2 });
+      if (a) {
+        a.position.set(side * 31, 29, -z);
+        g.add(a);
+      }
+      if (i % 5 === 2) {
+        const f = model('furniture/kitchenFridgeLarge', { h: 70, anchor: 'center', rotateY: side > 0 ? -Math.PI / 2 : Math.PI / 2 });
+        if (f) {
+          f.position.set(side * 46, 0, -z - 25);
+          g.add(f);
+        }
+      }
+    }
+  }
   const kettle = std('#c0392b', 0.25, { metalness: 0.4 });
   const fruit = [std('#e74c3c', 0.5), std('#f1c40f', 0.5), std('#27ae60', 0.5)];
   for (let z = 40, i = 0; z < L - 80; z += 90, i++) {
@@ -1256,7 +1354,12 @@ export class World {
       p.position.y = o.cleared ? p.position.y + dt * 3 : 0.9 + Math.sin(t * 3 + o.id) * 0.12;
       p.rotation.z = Math.sin(t * 2 + o.id) * 0.3;
     }
-    if (u.alien && !o.smashed) {
+    const walker = (u.alien as THREE.Object3D | undefined)?.userData.walker as THREE.Object3D | undefined;
+    if (walker) {
+      play(walker, o.hit ? 'die' : 'walk', 1.4);
+      (walker.userData.mixer as THREE.AnimationMixer).update(dt);
+    }
+    if (u.alien && !o.smashed && !walker) {
       const a = u.alien as THREE.Object3D;
       a.position.y = Math.abs(Math.sin(t * 9 + o.id)) * 0.06;
       a.rotation.y = Math.sin(t * 2 + o.id) * 0.2;
