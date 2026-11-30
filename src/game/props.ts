@@ -1687,3 +1687,135 @@ export function makeMothership(): THREE.Group {
 export function makeRevealHead(): THREE.Group {
   return alienHead(1.1);
 }
+
+// ---------- moments ----------
+
+/**
+ * The end of the street: your own front door, with a pet door you run through
+ * while the Agency shrink ray takes you down to 1/30. Faces +z, front at z = 0.
+ */
+export function makeFrontDoor(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'frontDoor';
+  const siding = std('#d8c9a8', 0.9);
+  const trim = std('#f6f2ea', 0.5);
+  g.add(box(46, 9, 1, siding, 0, 4.5, -0.5));
+  // Roof edge, windows, the door, a porch light.
+  g.add(box(48, 0.5, 2, std('#6a4b3a', 0.8), 0, 9.1, -0.2, false));
+  for (const x of [-7, 7]) {
+    g.add(box(2.4, 1.8, 0.2, std('#9fc3d6', 0.1, { metalness: 0.3 }), x, 4.4, 0.05, false));
+    g.add(box(2.7, 0.2, 0.3, trim, x, 3.4, 0.1, false));
+  }
+  g.add(box(1.5, 2.6, 0.2, trim, 0, 1.3, 0.05, false));
+  g.add(box(1.2, 2.3, 0.15, std('#2f6e5a', 0.5), 0, 1.15, 0.12, false));
+  g.add(box(0.08, 0.08, 0.1, std('#d9b44a', 0.2, { metalness: 1 }), 0.45, 1.15, 0.22, false));
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 8), std('#fff', 0.3, { emissive: '#ffd27a', emissiveIntensity: 2 }));
+  lamp.position.set(1.05, 2.1, 0.25);
+  g.add(lamp);
+  // The pet door: a dark hole with a swinging flap, warm light beyond.
+  g.add(box(0.62, 0.06, 0.2, trim, 0, 0.5, 0.2, false), box(0.06, 0.5, 0.2, trim, -0.31, 0.27, 0.2, false), box(0.06, 0.5, 0.2, trim, 0.31, 0.27, 0.2, false));
+  const glow = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.44), new THREE.MeshBasicMaterial({ color: '#ffe8b8' }));
+  glow.position.set(0, 0.25, 0.13);
+  g.add(glow);
+  const flap = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.44), std('#b9a37a', 0.4, { side: THREE.DoubleSide, transparent: true, opacity: 0.85 }));
+  flap.geometry.translate(0, -0.22, 0);
+  flap.position.set(0, 0.47, 0.19);
+  g.add(flap);
+  g.userData.flap = flap;
+  const mat = once('welcome', () => tex.sign(['WELCOME', '(mostly)'], '#8a5a3a', '#f2e2c4', 256, 128));
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.7), std('#fff', 1, { map: mat }));
+  m.rotation.x = -Math.PI / 2;
+  m.position.set(0, 0.02, 0.7);
+  g.add(m);
+  return g;
+}
+
+/** The Grabbers' street scanner: a small saucer with a red search fan that sweeps the road. */
+export function makeScanner(): THREE.Group {
+  const g = new THREE.Group();
+  const hull = new THREE.Mesh(new THREE.SphereGeometry(1.1, 24, 10), std('#9aa3ad', 0.25, { metalness: 0.85 }));
+  hull.scale.set(1, 0.3, 1);
+  const eye = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 10), std('#300', 0.2, { emissive: '#ff2a2a', emissiveIntensity: 3 }));
+  eye.position.y = -0.25;
+  eye.name = 'eye';
+  g.add(hull, eye);
+  // The fan: a flat wedge of red light from the eye down to the road, swept about the eye.
+  const fan = new THREE.Group();
+  fan.name = 'fan';
+  const shape = new THREE.Shape();
+  shape.moveTo(0, 0);
+  shape.lineTo(-1.6, -7);
+  shape.lineTo(1.6, -7);
+  shape.lineTo(0, 0);
+  const wedge = new THREE.Mesh(
+    new THREE.ShapeGeometry(shape),
+    new THREE.MeshBasicMaterial({ color: '#ff3030', transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+  );
+  fan.add(wedge);
+  // Where it looks: a red spot on the road at the tip of the fan.
+  const spot = new THREE.Mesh(
+    new THREE.CircleGeometry(1.0, 24),
+    new THREE.MeshBasicMaterial({ color: '#ff3030', transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false }),
+  );
+  spot.rotation.x = -Math.PI / 2;
+  spot.position.y = -6.95;
+  spot.scale.set(1.6, 1, 1);
+  fan.add(spot);
+  fan.position.y = -0.25;
+  g.add(fan);
+  const tag = once('scanner', () => tex.sign(['NEIGHBOURHOOD', 'WATCH'], '#1d2026', '#ff5a5a', 256, 96));
+  const t = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.52), std('#fff', 0.6, { map: tag, side: THREE.DoubleSide }));
+  t.position.set(0, 0.55, 0);
+  g.add(t);
+  g.visible = false;
+  return g;
+}
+
+/** A sign over one lane on two posts, for choices you answer by standing under one. */
+export function makeChoiceSign(text: string, color: string): THREE.Group {
+  const g = new THREE.Group();
+  const post = std('#5a5f66', 0.5, { metalness: 0.6 });
+  g.add(box(0.12, 3.4, 0.12, post, -0.95, 1.7, 0), box(0.12, 3.4, 0.12, post, 0.95, 1.7, 0));
+  const words = text.split('|');
+  const board = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.2, 0.08), std('#fff', 0.6, { map: tex.sign(words, color, '#ffffff', 512, 300) }));
+  board.position.y = 3.6;
+  board.castShadow = true;
+  g.add(board);
+  const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.4, 3), std(color, 0.4, { emissive: color, emissiveIntensity: 0.6 }));
+  arrow.rotation.x = Math.PI;
+  arrow.position.y = 2.8;
+  arrow.name = 'arrow';
+  g.add(arrow);
+  return g;
+}
+
+/** A stalled hatchback across your lane (you push it) and roadworks closing the other two. */
+export function makeStalledCar(): THREE.Group {
+  const g = new THREE.Group();
+  const car = model('cars/hatchback-sports', { w: 1.9, h: 1.3, len: 3.8, stretch: true, rotateY: Math.PI }) ?? makeCar(3.8);
+  g.add(car);
+  const hz = [-0.85, 0.85].map((x) => box(0.14, 0.1, 0.04, std('#f90', 0.4, { emissive: '#ffa000', emissiveIntensity: 1 }), x, 0.85, 0.04, false));
+  g.add(...hz);
+  g.userData.hazards = hz;
+  const note = once('pushme', () => tex.sign(['PUSH', 'PLEASE'], '#ffe25a', '#3a3320', 256, 192));
+  const n = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.42), std('#fff', 0.8, { map: note }));
+  n.position.set(0.3, 0.95, 0.06);
+  g.add(n);
+  return g;
+}
+
+export function makeRoadworks(): THREE.Group {
+  const g = new THREE.Group();
+  const orange = std('#ff7a1a', 0.6);
+  const white = std('#f4f4f0', 0.6);
+  for (const x of [-0.7, 0, 0.7]) {
+    const c = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.7, 12), orange);
+    c.position.set(x, 0.35, 0.4);
+    c.castShadow = true;
+    g.add(c);
+  }
+  const sign = once('closed', () => tex.sign(['ROAD', 'CLOSED'], '#ff7a1a', '#ffffff', 256, 160));
+  g.add(box(1.9, 0.5, 0.08, [white, white, white, white, std('#fff', 0.6, { map: sign }), white], 0, 1.0, 0));
+  g.add(box(0.08, 0.8, 0.08, white, -0.85, 0.4, 0), box(0.08, 0.8, 0.08, white, 0.85, 0.4, 0));
+  return g;
+}

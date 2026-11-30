@@ -205,7 +205,35 @@ export interface PlacedPower {
   kind: PowerKind;
 }
 
+/**
+ * Moments break the run with a different move:
+ * freeze — a scanner sweeps the street: stop dead and hold still until it passes.
+ * push   — something blocks the road: run in place hard to shove it clear.
+ * choice — two signs over the side lanes: the lane you're in answers.
+ * side   — the camera swings round to the side: one lane, jump and duck only.
+ */
+export type MomentKind = 'freeze' | 'push' | 'choice' | 'side';
+
+export interface MomentDef {
+  kind: MomentKind;
+  /** freeze: seconds the scanner looks; push: metres to shove; side: beats side-on. */
+  amount?: number;
+  /** choice: its id (the story's replies key off it) and the left and right signs. */
+  id?: string;
+  left?: string;
+  right?: string;
+}
+
+export interface PlacedMoment extends MomentDef {
+  id?: string;
+  z: number;
+  /** Where it ends (side view); = z for the others. */
+  end: number;
+}
+
 export interface SectionBuilder {
+  /** A moment (see MomentKind) starting on a beat. */
+  moment(beat: number, m: MomentDef): void;
   /** Place an obstacle at a beat (its near edge reaches you on that beat). `y` raises it onto a platform. */
   ob(kind: KindId, lane: Lane, beat: number, opts?: { from?: Lane; len?: number; y?: number }): void;
   /**
@@ -247,6 +275,8 @@ export interface Section {
   pace?: number;
   /** Expert tier: a move every half second. Dealt only late in a run. */
   expert?: boolean;
+  /** A recovery jog: the speed may drop to `pace` here (normally it never drops). */
+  breather?: boolean;
   build(s: SectionBuilder): void;
 }
 
@@ -280,6 +310,10 @@ export interface Chapter {
   mothership?: boolean;
   /** The boss's mask comes off when you beat it. */
   reveal?: boolean;
+  /** Lines for the moments (freeze, push, side view). */
+  moments?: Partial<Record<'freeze' | 'cleared' | 'spotted' | 'push' | 'pushHelp' | 'pushed' | 'side', RadioLine[]>>;
+  /** Replies to a choice, by its id: [left, neither, right]. */
+  choices?: Record<string, [RadioLine[], RadioLine[], RadioLine[]]>;
 }
 
 /** Which scenery to build. */
@@ -337,6 +371,7 @@ export function mirrored(sec: Section, id = `${sec.id}~m`): Section {
         special: (lane, beat, y) => s.special(flip(lane), beat, y),
         power: (lane, beat, kind, y) => s.power(flip(lane), beat, kind, y),
         zone: (lane, a, b, kind) => s.zone(flip(lane), a, b, kind),
+        moment: (beat, m) => s.moment(beat, m),
       }),
   };
 }
@@ -973,6 +1008,7 @@ export interface SectionMark {
   title?: string;
   z: number;
   pace: number;
+  breather?: boolean;
 }
 
 export interface Track {
@@ -988,6 +1024,7 @@ export interface Track {
   powers: PlacedPower[];
   zones: Zone[];
   sections: SectionMark[];
+  moments: PlacedMoment[];
   /** Where the boss arena starts and ends, m. */
   bossStart: number;
   bossEnd: number;
@@ -1033,6 +1070,7 @@ export function buildTrack(stage: StageDef): Track {
   const powers: PlacedPower[] = [];
   const zones: Zone[] = [];
   const sections: SectionMark[] = [];
+  const moments: PlacedMoment[] = [];
   let base = stage.runway;
   let bossStart = 0;
   let bossEnd = 0;
@@ -1046,7 +1084,7 @@ export function buildTrack(stage: StageDef): Track {
       continue;
     }
     const at = (beat: number) => base + beat * bl;
-    sections.push({ id: sec.id, title: sec.title, z: base, pace: sec.pace ?? 1 });
+    sections.push({ id: sec.id, title: sec.title, z: base, pace: sec.pace ?? 1, breather: sec.breather });
     sec.build({
       ob: (kind, lane, beat, opts) => obstacles.push(placeObstacle(kind, lane, at(beat), opts)),
       mover: (kind, lane, beat, vz) => {
@@ -1116,6 +1154,7 @@ export function buildTrack(stage: StageDef): Track {
       special: (lane, beat, y = 0.4) => specials.push({ id: nextId++, lane, z: at(beat), y, taken: false, kind: stage.specialKind }),
       power: (lane, beat, kind, y = 0.5) => powers.push({ id: nextId++, lane, z: at(beat), y, taken: false, kind }),
       zone: (lane, fromBeat, toBeat, kind) => zones.push({ lane, from: at(fromBeat), to: at(toBeat), kind }),
+      moment: (beat, m) => moments.push({ ...m, z: at(beat), end: m.kind === 'side' ? at(beat + (m.amount ?? 16)) : at(beat) }),
     });
     base += sec.beats * bl;
   }
@@ -1126,5 +1165,6 @@ export function buildTrack(stage: StageDef): Track {
   coins.sort((a, b) => a.z - b.z);
   specials.sort((a, b) => a.z - b.z);
   powers.sort((a, b) => a.z - b.z);
-  return { stage, beatLen: bl, obstacles, movers, moverCoins, coins, specials, powers, zones, sections, bossStart, bossEnd, length };
+  moments.sort((a, b) => a.z - b.z);
+  return { stage, beatLen: bl, obstacles, movers, moverCoins, coins, specials, powers, zones, sections, moments, bossStart, bossEnd, length };
 }

@@ -58,6 +58,7 @@ export function rate(section: Section): Rated {
     special: () => {},
     power: () => {},
     zone: () => {},
+    moment: () => {},
   };
   section.build(b);
   const perBeat = (hazards + movers * 1.6) / Math.max(1, section.beats);

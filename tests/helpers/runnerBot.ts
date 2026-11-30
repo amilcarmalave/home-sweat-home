@@ -13,6 +13,8 @@ export function makeBot(effort = 0.3) {
   const toward = (s: RunnerSim, lane: number) => (lane < s.lane ? act('laneLeft', 8) : lane > s.lane ? act('laneRight', 8) : null);
 
   return (s: RunnerSim): ActionFrame => {
+    // Moments: hold still while the scanner looks, run in place flat out to push.
+    if (s.moment) return { ...frame(), effort: s.moment.m.kind === 'freeze' ? 0 : 1 };
     if (s.phase !== 'running' || mem.cool-- > 0) return frame();
     const b = s.boss;
     if (b && !b.done) {

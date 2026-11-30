@@ -7,6 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { makeAgencyVan, makeMothership, makePowerGear, makePowerPickup, makeRevealHead } from './props';
 import { hasModel, model, pick, play } from './assets';
+import { makeChoiceSign, makeFrontDoor, makeRoadworks, makeScanner, makeStalledCar } from './props';
 import { box, makeBillsBoss, makeCar, makeDog, makeFridgeBoss, makeGolfCart, makeLateFee, makeObstacle, makePerson, makePetDoor, makeRoboVac, makeSpecial, makeTvOnStand, std, TvScreen } from './props';
 import { transitionBetween } from './session';
 import { TUNE, type RunnerSim } from './sim';
@@ -923,6 +924,17 @@ export class World {
   private kick = 0;
   private gear: THREE.Object3D | null = null;
   private van = makeAgencyVan();
+  /** How far ahead of you the Agency van is (negative = behind, catching up). */
+  private vanAhead = 1.5;
+  /** Per-stage moment props (front door, stalled cars, choice signs), rebuilt with the stage. */
+  private moments = new THREE.Group();
+  private scanner = makeScanner();
+  private scannerT = -1;
+  private scanLook = 0;
+  /** 0 = behind the runner, 1 = round the side. */
+  private sideK = 0;
+  private wipe = 0;
+  private pushLean = 0;
   private flyer = makeUfo();
   private mother = makeMothership();
   private revealed = false;
@@ -986,7 +998,7 @@ export class World {
     this.scene.add(this.hemi, this.sun, this.sun.target, this.ufo, this.sparkles.group);
     this.van.visible = this.mother.visible = false;
     this.flyer.scale.setScalar(2.2);
-    this.scene.add(this.van, this.flyer, this.mother);
+    this.scene.add(this.van, this.flyer, this.mother, this.moments, this.scanner);
 
     // Chevrons that light up in a lane when something is coming down it.
     const chevShape = new THREE.Shape();
@@ -1069,6 +1081,8 @@ export class World {
       this.env.group.add(strip);
       for (const side of [-1, 1]) this.env.group.add(box(0.12, 0.1, len, std('#b6b1a6'), z.lane * LW + side * (LW / 2 - 0.05), 0.05, -(z.from + len / 2), false));
     }
+    this.buildMoments(sim, !!next && transitionBetween(s, next) === 'shrink');
+    this.vanAhead = s.chapter?.van ? 1.5 : -30;
     this.envKey = key;
     this.scene.add(this.env.group);
     this.scene.fog = this.env.fog;
@@ -1159,17 +1173,92 @@ export class World {
     this.sparkles.burst(new THREE.Vector3(sim.x, sim.y + 0.05, -sim.d), Math.round(4 + hard * 8), sim.stage.setting === 'outdoor' ? '#d9d2c4' : '#e9dcc0', 2);
   }
 
+  /** Props for this stage's moments: your front door at the end, stalled cars, choice signs. */
+  private buildMoments(sim: RunnerSim, door: boolean) {
+    for (const c of [...this.moments.children]) this.moments.remove(c);
+    if (door) {
+      const f = makeFrontDoor();
+      f.position.z = -(sim.track.length + TUNE.doorDist + 0.4);
+      this.moments.add(f);
+    }
+    for (const m of sim.track.moments) {
+      if (m.kind === 'push') {
+        const car = makeStalledCar();
+        car.position.z = -(m.z + 0.7);
+        car.userData.moment = m;
+        car.userData.home = m.z + 0.45;
+        this.moments.add(car);
+        for (const lane of [-1, 1]) {
+          const w = makeRoadworks();
+          w.position.set(lane * LW, 0, -(m.z + 1.2));
+          this.moments.add(w);
+        }
+      } else if (m.kind === 'choice') {
+        for (const [lane, text, color] of [[-1, m.left, '#2f6fb0'], [1, m.right, '#c0392b']] as const) {
+          if (!text) continue;
+          const sgn = makeChoiceSign(text, color);
+          sgn.position.set(lane * LW, 0, -(m.z + 0.3));
+          sgn.userData.bob = true;
+          this.moments.add(sgn);
+        }
+      }
+    }
+  }
+
+  /** Moments each frame: the pushed car, the scanner sweep, sign arrows. */
+  private renderMoments(sim: RunnerSim, dt: number) {
+    const a = sim.moment;
+    for (const o of this.moments.children) {
+      const m = o.userData.moment as import('./content').PlacedMoment | undefined;
+      if (o.userData.bob) {
+        const arrow = o.getObjectByName('arrow');
+        if (arrow) arrow.position.y = 2.8 + Math.sin(this.time * 5) * 0.12;
+      }
+      if (!m) continue;
+      const hz = o.userData.hazards as THREE.Mesh[] | undefined;
+      hz?.forEach((h) => (h.visible = Math.floor(this.time * 3) % 2 === 0));
+      if (a?.m === m) o.position.z = -(sim.d + 0.7);
+      else if (sim.d > m.z + 0.5) {
+        // Started: it drives off, quickly.
+        o.userData.v = Math.min(30, ((o.userData.v as number | undefined) ?? 2) + dt * 18);
+        o.position.z -= (o.userData.v as number) * dt;
+      }
+    }
+    // The scanner drops in ahead, sweeps the road, and leaves.
+    const freezing = a?.m.kind === 'freeze';
+    if (freezing) this.scannerT = 0;
+    else if (this.scannerT >= 0) this.scannerT += dt;
+    const sc = this.scanner;
+    sc.visible = freezing || (this.scannerT >= 0 && this.scannerT < 1.6);
+    if (sc.visible) {
+      const fan = sc.getObjectByName('fan')!;
+      const eye = sc.getObjectByName('eye') as THREE.Mesh;
+      const eyeMat = eye.material as THREE.MeshStandardMaterial;
+      const arrive = freezing ? THREE.MathUtils.smoothstep(a!.step === 'warn' ? a!.t : 9, 0, 0.9) : 1;
+      const leave = freezing ? 0 : THREE.MathUtils.smoothstep(this.scannerT, 0, 1.4);
+      sc.scale.setScalar(1.8);
+      sc.position.set(0, 4.2 + (1 - arrive) * 6 + leave * 9, -(sim.d + 9) - leave * 10);
+      sc.rotation.y = this.time * 0.8;
+      fan.rotation.y = -sc.rotation.y;
+      fan.scale.setScalar(0.3);
+      // Sweep left to right across the lanes while it looks.
+      if (freezing && a!.step === 'scan') this.scanLook += dt * 2.4;
+      fan.rotation.z = Math.sin(this.scanLook) * 0.6;
+      fan.visible = freezing && a!.step === 'scan';
+      eyeMat.emissive.set(freezing ? '#ff2a2a' : sim.stumbleT > 0 ? '#ff2a2a' : '#3dff7a');
+    }
+  }
+
   /** Story moments: the Agency van, a saucer flyover, the Mothership, the salesman's mask. */
-  private renderStory(sim: RunnerSim) {
+  private renderStory(sim: RunnerSim, dt: number) {
     const ch = sim.stage.chapter;
     const d = sim.d;
     const early = sim.d - sim.stage.runway;
-    // The van pulls alongside on the left for the opening lines, then peels off ahead.
-    this.van.visible = !!ch?.van && early < 140 && sim.phase === 'running';
-    if (this.van.visible) {
-      const ahead = early < 90 ? 1.5 : 1.5 + (early - 90) * 0.9;
-      this.van.position.set(-5.0, 0, -(d + ahead));
-    }
+    // The van rides alongside on the left for the opening lines and on breathers, then peels off ahead.
+    const want = (ch?.van && early < 90) || (sim.section?.breather && !sim.inBoss) ? 1.5 : 70;
+    this.vanAhead += THREE.MathUtils.clamp((want - this.vanAhead) * 0.8, -7, 7) * dt;
+    this.van.visible = sim.phase === 'running' && this.vanAhead > -25 && this.vanAhead < 65;
+    if (this.van.visible) this.van.position.set(-5.0, 0, -(d + this.vanAhead));
     // A saucer crosses the sky at the start of the chapter.
     this.flyer.visible = !!ch?.flyover && early < 160 && sim.phase === 'running';
     if (this.flyer.visible) {
@@ -1597,7 +1686,8 @@ export class World {
     }
     this.renderBosses(sim);
     this.renderChaser(sim, paused ? 0 : dt);
-    this.renderStory(sim);
+    this.renderStory(sim, paused ? 0 : dt);
+    this.renderMoments(sim, paused ? 0 : dt);
     this.renderChevrons(sim);
     const d = sim.d;
 
@@ -1614,24 +1704,21 @@ export class World {
       const past = d - (sim.track.length + 3);
       flap.rotation.x = past > -1.5 && past < 6 ? -Math.min(1.2, Math.max(0, (past + 1.5) * 0.6)) : flap.rotation.x * 0.9;
     }
-    if (sim.phase === 'beam' && this.beamT >= 0 && sim.transition === 'shrink') {
-      const t = this.beamT;
-      const u = this.ufo;
-      u.visible = true;
-      const arrive = THREE.MathUtils.smoothstep(t, 0, 1.3);
-      u.position.set(sim.x, 10.5 + (1 - arrive) * 8, -d - 1.5 - (1 - arrive) * 40);
-      u.rotation.y = this.time * 1.5;
-      const beam = u.getObjectByName('beam') as THREE.Mesh;
-      (beam.material as THREE.MeshBasicMaterial).opacity = THREE.MathUtils.smoothstep(t, 1.0, 1.6) * 0.3 * (0.85 + 0.15 * Math.sin(this.time * 20));
-      beam.position.y = -5.4;
-      beam.scale.set(0.8, 0.75, 0.8);
-      const pull = THREE.MathUtils.smoothstep(t, 1.4, 3.2);
-      lift = pull * 4.2;
-      scale = 1 - pull * 0.88;
-      spin = pull * 9;
-    } else if (this.ufo.visible && sim.phase !== 'beam') {
-      this.ufo.visible = false;
+    // Shrink: you keep running at your front door and the shrink ray takes you down to pet-door size.
+    let shrink = 1;
+    if (sim.phase === 'beam' && sim.transition === 'shrink') {
+      shrink = 1 - 0.88 * THREE.MathUtils.smoothstep(sim.transitionProgress, 0.12, 0.8);
+      scale = shrink;
+      const fd = this.moments.getObjectByName('frontDoor');
+      const flap = fd?.userData.flap as THREE.Mesh | undefined;
+      if (flap) flap.rotation.x = -Math.min(1.3, Math.max(0, (sim.transitionProgress - 0.9) * 14));
     }
+    this.ufo.visible = false;
+    void spin;
+    void lift;
+    // Through a door (in or out) the screen dips to dark and comes back up on the other side.
+    const doorDip = sim.phase === 'beam' && sim.transition !== 'walk' ? THREE.MathUtils.smoothstep(sim.transitionProgress, 0.86, 1) : 0;
+    if (!paused) this.wipe = Math.max(doorDip, this.wipe - dt * 2.2);
     r.position.set(sim.x, sim.y + lift, -d);
     // Squash on a hit (the bump), stretch in the air.
     if (!paused) this.kick = Math.max(0, this.kick - dt * 3);
@@ -1641,10 +1728,14 @@ export class World {
     const lean = THREE.MathUtils.clamp(-sim.lateralV * 0.015, -0.14, 0.14);
     this.roll += (lean - this.roll) * Math.min(1, dt * 12);
     r.rotation.y = spin + THREE.MathUtils.clamp(-sim.lateralV * 0.02, -0.25, 0.25);
-    r.rotation.x = this.kick * 0.25;
+    // Lean into a push.
+    this.pushLean += ((sim.moment?.m.kind === 'push' ? -0.42 : 0) - this.pushLean) * Math.min(1, dt * 8);
+    r.rotation.x = this.kick * 0.25 + this.pushLean;
     r.rotation.z = this.roll;
+    // Frozen while the scanner looks: a statue, mid-stride.
+    const statue = sim.moment?.m.kind === 'freeze' && sim.speed < 0.5;
     if (!paused) {
-      this.runner.animate(dt, {
+      this.runner.animate(statue ? 0 : dt, {
         speed: sim.phase === 'running' || sim.phase === 'beam' ? sim.speed : 0,
         grounded: sim.grounded || sim.phase === 'countdown',
         crouching: sim.crouching,
@@ -1677,13 +1768,28 @@ export class World {
     const bossBack = sim.boss && !sim.boss.done ? 1.2 : 0;
     // Pull back a little as the pace builds, so there's time to read the track at minute 15.
     const paceBack = (sim.paceMult - 1) * 4;
-    const back = (this.portrait ? 7.8 : 6.4) + beaming * 5 + bossBack + paceBack;
-    const up = (this.portrait ? 3.9 : 3.2) + beaming * 1.5 + bossBack * 0.4 + paceBack * 0.25;
+    const cs = 0.15 + 0.85 * shrink;
+    const back = ((this.portrait ? 7.8 : 6.4) + bossBack + paceBack) * cs + (sim.transition === 'shrink' ? 0 : beaming * 5);
+    const up = ((this.portrait ? 3.9 : 3.2) + bossBack * 0.4 + paceBack * 0.25) * cs + (sim.transition === 'shrink' ? 0 : beaming * 1.5);
     // Follow the surface you're on (roofs) more than the jump arc, so jumps still read as jumps.
     if (!paused) this.camDip = Math.max(0, this.camDip - dt * 1.6);
     const surfaceY = sim.grounded ? sim.y : Math.min(sim.y, sim.groundH + 1);
     const target = new THREE.Vector3(sim.x * 0.6 + sim.lane * LW * 0.1, up + surfaceY * 0.85 + (sim.y - surfaceY) * 0.35 + lift * 0.5 - this.camDip, -d + back);
-    const look = new THREE.Vector3(sim.x * 0.7 + sim.lane * LW * 0.15, 1.3 + surfaceY * 0.85 + (sim.y - surfaceY) * 0.3 + lift * 0.5 - this.camDip * 0.5, -d - 9);
+    const look = new THREE.Vector3(sim.x * 0.7 + sim.lane * LW * 0.15, 1.3 * cs + surfaceY * 0.85 + (sim.y - surfaceY) * 0.3 + lift * 0.5 - this.camDip * 0.5, -d - 9 * cs);
+    // Side view: the camera swings round to the right of the road, you run left to right.
+    if (!paused) this.sideK += ((sim.sideView ? 1 : 0) - this.sideK) * Math.min(1, dt * 2.2);
+    const sk = THREE.MathUtils.smoothstep(this.sideK, 0, 1);
+    if (sk > 0.001) {
+      // High and nearly level, so the bottom of the frame still lands on road past the cutaway.
+      target.lerp(new THREE.Vector3(9, 4.2 + surfaceY * 0.7, -d - 3.4), sk);
+      look.lerp(new THREE.Vector3(0, 3.7 + surfaceY * 0.7, -d - 3.4), sk);
+    }
+    // Round the side, cut away the near roadside like a diorama.
+    const near = 0.1 + 4.4 * THREE.MathUtils.smoothstep(this.sideK, 0.75, 1);
+    if (Math.abs(this.camera.near - near) > 0.01) {
+      this.camera.near = near;
+      this.camera.updateProjectionMatrix();
+    }
     if (this.camPos.lengthSq() === 0 || Math.abs(this.camPos.z - target.z) > 30) {
       this.camPos.copy(target);
       this.camLook.copy(look);
@@ -1704,7 +1810,7 @@ export class World {
     this.sky.position.copy(this.camera.position);
     const baseFov = this.portrait ? 78 : 62;
     const speedOver = Math.max(0, sim.speed / sim.stage.baseSpeed - 1);
-    const want = baseFov + (sim.boosting ? 12 : 0) + Math.min(10, speedOver * 14);
+    const want = baseFov + (sim.boosting ? 12 : 0) + Math.min(10, speedOver * 14) - sk * 10;
     if (Math.abs(this.camera.fov - want) > 0.05) {
       this.camera.fov += (want - this.camera.fov) * Math.min(1, dt * 4);
       this.camera.updateProjectionMatrix();
@@ -1726,5 +1832,10 @@ export class World {
 
   get beamTime() {
     return this.beamT;
+  }
+
+  /** 0..1 dark wipe for going through a door. */
+  get doorWipe() {
+    return this.wipe;
   }
 }

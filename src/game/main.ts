@@ -202,6 +202,7 @@ const el = {
   callouts: $('callouts'),
   hitFlash: $('hitFlash'),
   beamFlash: $('beamFlash'),
+  doorWipe: $('doorWipe'),
   word: $('word'),
   banner: $('banner'),
   prompt: $('prompt'),
@@ -321,8 +322,19 @@ function renderBubbles() {
 }
 
 /** Arms-up prompt: a pose set piece ahead, or the boss's window. */
+const MOMENT_PROMPTS = {
+  freeze: { keyboard: 'Hands off the keys. Hold still!', touch: 'Hands off. Hold still!', camera: 'FREEZE. Not a muscle.' },
+  push: { keyboard: 'Hold <kbd>R</kbd> or mash keys to push!', touch: 'Tap tap tap to push!', camera: 'Run in place, hard!' },
+};
 function currentPrompt(): Prompt | null {
   if (sim.phase !== 'running') return null;
+  const a = sim.moment;
+  if (a) return { action: null, text: a.m.kind === 'freeze' ? (a.step === 'warn' ? 'Scanner incoming…' : MOMENT_PROMPTS.freeze[inputKind]) : MOMENT_PROMPTS.push[inputKind] };
+  for (const m of sim.track.moments) {
+    const gap = m.z - sim.d;
+    if (gap > 45) break;
+    if (gap > 0 && m.kind === 'choice') return { action: null, text: 'Answer with your feet: pick a lane' };
+  }
   if (sim.boss?.prompt && !sim.boss.done) return sim.boss.prompt;
   for (const o of sim.track.obstacles) {
     const gap = o.z - sim.d;
@@ -400,10 +412,14 @@ function renderHud() {
   // White-out around each stage change, timed to the transition.
   const bt = world.beamTime;
   const tt = sim.transitionTime;
+  // Doors (shrink, grow) dip to dark; rounding a corner is a quick white flash.
   let white = 0;
-  if (sim.phase === 'beam' && bt >= 0) white = Math.max(0, Math.min(1, (bt - (tt - 1.2)) / 1.0));
-  else if (sim.stageIndex > 0 && sim.phase === 'running' && sim.phaseTime < 0.8 && bt >= 0) white = 1 - sim.phaseTime / 0.8;
+  if (sim.transition === 'walk') {
+    if (sim.phase === 'beam' && bt >= 0) white = Math.max(0, Math.min(1, (bt - (tt - 0.5)) / 0.4));
+    else if (sim.stageIndex > 0 && sim.phase === 'running' && sim.phaseTime < 0.5 && bt >= 0) white = 1 - sim.phaseTime / 0.5;
+  }
   el.beamFlash.style.opacity = String(white);
+  el.doorWipe.style.opacity = String(world.doorWipe);
   const prompt = currentPrompt();
   el.prompt.hidden = !prompt;
   if (prompt) {
@@ -540,6 +556,36 @@ function feedback(events: GameEvent[]) {
       case 'sectionStart':
         say(sim.stage.chapter?.onSection?.[e.id.replace(/~.*$/, '')]);
         break;
+      case 'freeze': {
+        const ml = sim.stage.chapter?.moments;
+        if (e.step === 'warn') {
+          say(ml?.freeze, true);
+          sfx.chaser();
+        } else if (e.step === 'scan') sfx.radio();
+        else if (e.step === 'clear') {
+          say(ml?.cleared, true);
+          sfx.pose();
+        } else say(ml?.spotted, true);
+        break;
+      }
+      case 'push': {
+        const ml = sim.stage.chapter?.moments;
+        if (e.step === 'start') say(ml?.push, true);
+        else if (e.step === 'help') say(ml?.pushHelp, true);
+        else {
+          say(ml?.pushed, true);
+          sfx.special();
+        }
+        break;
+      }
+      case 'choice':
+        say(sim.stage.chapter?.choices?.[e.id]?.[e.pick + 1], true);
+        if (e.label) sfx.bonus();
+        break;
+      case 'sideView':
+        if (e.on) say(sim.stage.chapter?.moments?.side);
+        sfx.close();
+        break;
       case 'goal':
         callout(`${e.label}: done <em>+${e.points}</em>`);
         react('goal', 0);
@@ -624,7 +670,7 @@ function feedback(events: GameEvent[]) {
         world.onBeam();
         if (e.transition === 'shrink') {
           sfx.beam();
-          bigWord('INCOMING SAUCER', 'boss');
+          bigWord('SHRINK RAY!', 'boss');
         } else if (e.transition === 'grow') {
           sfx.special();
           bigWord('OUT THE PET DOOR!', 'great');

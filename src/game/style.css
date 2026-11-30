@@ -301,6 +301,9 @@ body {
 .flash.white {
   background: #eafcff;
 }
+.flash.dark {
+  background: #0d0b09;
+}
 
 #lines {
   position: fixed;

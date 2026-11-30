@@ -1,6 +1,6 @@
 import type { ActionFrame, GameActionEvent } from '../input/actions';
 import { makeBoss, type Boss } from './boss';
-import { LANE_W, STAGES, buildTrack, type Lane, type PlacedObstacle, type PowerKind, type StageDef, type Track } from './content';
+import { LANE_W, STAGES, buildTrack, type Lane, type PlacedMoment, type PlacedObstacle, type PowerKind, type StageDef, type Track } from './content';
 import { transitionBetween, type Transition } from './session';
 
 /** Tuning. Same at both sizes: only the art scales. */
@@ -46,6 +46,16 @@ export const TUNE = {
   closeCall: 50,
   poseRange: 18,
   specialPoints: 500,
+  // Moments.
+  freezeWarn: 1.1, // seconds to stop dead before the scanner looks
+  freezeScan: 2.4,
+  freezeEffort: 0.35, // effort above this while it looks = spotted
+  freezeGrace: 0.4, // effort is ignored for this long into the scan (it's still decaying)
+  pushMin: 0.8, // m/s shoving with no effort
+  pushMax: 5.5, // m/s at full effort
+  pushHelp: 6, // seconds before Monday lends a hand
+  pushHelpSpeed: 2.6,
+  doorDist: 26, // shrink: run this far past the stage end, through your own pet door
 } as const;
 
 export type Phase = 'countdown' | 'running' | 'beam' | 'over' | 'finished';
@@ -89,7 +99,20 @@ export type GameEvent =
   | { type: 'bossEnd'; won: boolean }
   | { type: 'beam'; transition: Transition }
   | { type: 'stage'; index: number; stage: StageDef }
-  | { type: 'finish'; score: number };
+  | { type: 'finish'; score: number }
+  | { type: 'freeze'; step: 'warn' | 'scan' | 'clear' | 'spotted' }
+  | { type: 'push'; step: 'start' | 'help' | 'done' }
+  | { type: 'choice'; id: string; pick: Lane; label: string }
+  | { type: 'sideView'; on: boolean };
+
+/** A moment in progress (freeze or push), with its clock. */
+export interface ActiveMoment {
+  m: PlacedMoment;
+  t: number;
+  step: 'warn' | 'scan' | 'push';
+  pushed: number;
+  helped: boolean;
+}
 
 export interface SimOptions {
   stages?: StageDef[];
@@ -200,6 +223,12 @@ export class RunnerSim {
   private leftLane: Lane | null = null;
   private leftAt = -9;
   private sectionIdx = 0;
+  /** The freeze or push you're in, if any. */
+  moment: ActiveMoment | null = null;
+  private momentIdx = 0;
+  private wasSide = false;
+  /** Story choices made this run, by id: the lane you were in (-1 left, 0 neither, 1 right). */
+  choices: Record<string, Lane> = {};
   private lastAbsLane: Lane | null = null;
   private events: GameEvent[] = [];
   /** Recent actions for the dev overlay. */
@@ -306,6 +335,9 @@ export class RunnerSim {
     this.invulnT = 0;
     this.stumbleT = 0;
     this.sectionIdx = 0;
+    this.moment = null;
+    this.momentIdx = 0;
+    this.wasSide = false;
     this.specialsTotal = this.track.specials.length;
     this.specials = 0;
     this.stageStartScore = this.score;
@@ -345,15 +377,18 @@ export class RunnerSim {
         if (this.phaseTime >= TUNE.countdown) this.setPhase('running');
         return;
       case 'beam': {
-        // Shrink: the saucer lifts you (slow to a stop). Grow / walk: keep running through.
-        if (this.transition === 'shrink') this.speed *= Math.pow(0.15, dt);
+        // Every transition keeps you running: shrink runs you through your front door's pet
+        // door (the Agency shrink ray takes you down on the way), grow out of one, walk round a corner.
+        if (this.transition === 'shrink') {
+          this.lane = 0;
+          this.speed = Math.max(this.speed, this.stage.baseSpeed * 0.9);
+        }
+        this.moveSideways(dt);
         this.d += this.speed * dt;
-        if (this.phaseTime >= this.transitionTime) {
-          const via = this.transition;
+        if (this.transitionProgress >= 1) {
           this.loadStage(this.stageIndex + 1);
-          // Dropped in from the beam onto the floor; otherwise you just keep running.
-          this.y = via === 'shrink' ? 5 : 0;
-          this.grounded = via !== 'shrink';
+          this.y = 0;
+          this.grounded = true;
           this.speed = this.stage.baseSpeed * this.paceMult;
           this.setPhase('running');
         }
@@ -502,11 +537,15 @@ export class RunnerSim {
       this.chase = Math.max(0, this.chase - dt / TUNE.chaseFall);
       if (this.chase === 0) this.emit({ type: 'chaserGone' });
     }
+    const held = this.moment !== null;
+    const side = this.sideView;
     for (const e of frame.events) {
+      // Frozen or shoving: no moves (and moving while the scanner looks gives you away).
+      if (held) continue;
       switch (e.action) {
         case 'laneLeft':
         case 'laneRight':
-          this.applyLane(e.action);
+          if (!side) this.applyLane(e.action);
           break;
         case 'jump':
           if (!this.tryJump()) this.jumpBufferT = TUNE.jumpBuffer;
@@ -521,7 +560,12 @@ export class RunnerSim {
           break;
       }
     }
-    this.applyAbsLane(frame.lane);
+    if (!held && !side) this.applyAbsLane(frame.lane);
+    if (side) this.lane = 0;
+    if (side !== this.wasSide) {
+      this.wasSide = side;
+      this.emit({ type: 'sideView', on: side });
+    }
 
     // Section banners.
     const secs = this.track.sections;
@@ -531,6 +575,13 @@ export class RunnerSim {
       this.emit({ type: 'sectionStart', id: secs[this.sectionIdx].id });
       this.sectionIdx++;
     }
+    const ms = this.track.moments;
+    while (this.momentIdx < ms.length && this.d >= ms[this.momentIdx].z) {
+      const m = ms[this.momentIdx++];
+      // Only the one you just reached (not any skipped past in one jump).
+      if (this.d - m.z < 8 || m.kind === 'side') this.startMoment(m);
+    }
+    const hold = this.moment ? this.updateMoment(dt, frame) : null;
     if (!this.boss && this.stage.boss && this.inBoss) {
       this.boss = makeBoss(this.stage.boss, this);
       this.emit({ type: 'bossStart', name: this.boss.name });
@@ -546,11 +597,14 @@ export class RunnerSim {
     const cap = s.baseSpeed * this.paceMult * (1 + TUNE.effortSpeed);
     this.cruise = Math.min(cap, Math.max(this.cruise, s.baseSpeed * this.paceMult * sectionPace * (1 + TUNE.effortSpeed * this.effort)));
     let target = this.cruise;
+    // A breather lets you jog it off; everywhere else the speed only builds.
+    if (sec?.breather && !this.inBoss) target = Math.min(target, s.baseSpeed * this.paceMult * sec.pace);
     if (this.boosting) target *= TUNE.boostSpeed;
     if (this.power === 'cart') target *= 1.25;
     if (this.stumbleT > 0) target *= 0.55;
     // Speed up briskly; settle back from a boost gently.
-    this.speed += (target - this.speed) * Math.min(1, dt * (target > this.speed ? 4 : 1.2));
+    if (hold !== null) target = hold;
+    this.speed += (target - this.speed) * Math.min(1, dt * (target > this.speed ? 4 : hold !== null ? 5 : 1.2));
     const prevD = this.d;
     this.d += this.speed * dt;
     this.distance += this.speed * dt;
@@ -971,9 +1025,98 @@ export class RunnerSim {
     t.length -= delta;
   }
 
-  /** Seconds the current transition takes. */
+  /** The camera is round the side: one lane, jump and duck only. */
+  get sideView(): boolean {
+    return this.track.moments.some((m) => m.kind === 'side' && this.d >= m.z - 2 && this.d < m.end);
+  }
+
+  private startMoment(m: PlacedMoment) {
+    switch (m.kind) {
+      case 'freeze':
+        this.moment = { m, t: 0, step: 'warn', pushed: 0, helped: false };
+        this.emit({ type: 'freeze', step: 'warn' });
+        this.word('FREEZE!', 'boss');
+        break;
+      case 'push':
+        this.moment = { m, t: 0, step: 'push', pushed: 0, helped: false };
+        this.lane = 0;
+        this.emit({ type: 'push', step: 'start' });
+        this.word('PUSH! RUN IN PLACE', 'boss');
+        break;
+      case 'choice': {
+        const pick = this.lane;
+        this.choices[m.id ?? ''] = pick;
+        const label = ((pick < 0 ? m.left : pick > 0 ? m.right : '') ?? '').replace(/\|/g, ' ');
+        this.emit({ type: 'choice', id: m.id ?? '', pick, label });
+        if (label) this.emit({ type: 'bonus', points: this.award(150), label: label.toUpperCase() });
+        break;
+      }
+      case 'side':
+        break;
+    }
+  }
+
+  /** Advance a freeze or push; returns the speed it holds you to. */
+  private updateMoment(dt: number, frame: ActionFrame): number {
+    const a = this.moment!;
+    a.t += dt;
+    if (a.step === 'warn') {
+      if (a.t >= TUNE.freezeWarn) {
+        a.step = 'scan';
+        a.t = 0;
+        this.emit({ type: 'freeze', step: 'scan' });
+      }
+      return 0;
+    }
+    if (a.step === 'scan') {
+      const moved = frame.events.length > 0 || (a.t > TUNE.freezeGrace && this.effort > TUNE.freezeEffort);
+      if (moved) {
+        this.moment = null;
+        this.emit({ type: 'freeze', step: 'spotted' });
+        this.word('SPOTTED!', 'bad');
+        this.hitPlayer('Spotted by the scanner');
+        return 0;
+      }
+      if (a.t >= (a.m.amount ?? TUNE.freezeScan)) {
+        this.moment = null;
+        this.emit({ type: 'freeze', step: 'clear' });
+        this.emit({ type: 'bonus', points: this.award(300), label: 'NOTHING TO SEE HERE' });
+      }
+      return 0;
+    }
+    // Push: the harder you run in place, the faster it goes.
+    a.pushed += this.speed * dt;
+    let v = TUNE.pushMin + (TUNE.pushMax - TUNE.pushMin) * this.effort;
+    if (a.t > TUNE.pushHelp) {
+      if (!a.helped) {
+        a.helped = true;
+        this.emit({ type: 'push', step: 'help' });
+      }
+      v = Math.max(v, TUNE.pushHelpSpeed);
+    }
+    if (a.pushed >= (a.m.amount ?? 14)) {
+      this.moment = null;
+      this.emit({ type: 'push', step: 'done' });
+      this.emit({ type: 'bonus', points: this.award(a.helped ? 200 : 450), label: 'IT STARTS!' });
+    }
+    return v;
+  }
+
+  /** Seconds the current transition takes (shrink: about; it ends at the door). */
   get transitionTime(): number {
-    return this.transition === 'shrink' ? TUNE.beamTime : this.transition === 'grow' ? 2.6 : 1.4;
+    return this.transition === 'shrink' ? TUNE.doorDist / this.stage.baseSpeed : this.transition === 'grow' ? 2.6 : 1.4;
+  }
+
+  /** 0..1 through the current transition. */
+  get transitionProgress(): number {
+    if (this.phase !== 'beam') return 0;
+    if (this.transition === 'shrink') return Math.min(1, (this.d - this.track.length) / TUNE.doorDist);
+    return Math.min(1, this.phaseTime / this.transitionTime);
+  }
+
+  /** The section you're in. */
+  get section() {
+    return this.track.sections[Math.max(0, this.sectionIdx - 1)];
   }
 
   /** Who is chasing you on this stage. */

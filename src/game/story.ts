@@ -9,7 +9,100 @@ import { LIVING, RESIDENTIAL, STAGES, mirrored, rest, type Chapter, type RadioLi
 import { ALIENS_IN, ALIENS_OUT, EXPERT_IN, EXPERT_OUT } from './patterns';
 import { COOL_DOWN, DOWNTOWN, KITCHEN } from './session';
 
-const LISTS = [RESIDENTIAL, LIVING, DOWNTOWN, KITCHEN, ALIENS_OUT, ALIENS_IN, EXPERT_OUT, EXPERT_IN];
+/**
+ * Chapter 1's set pieces: each one asks for a different move than dodging.
+ * (Beats are 6 m here. Nothing moves at you around a freeze or a push.)
+ */
+const MOMENTS_OUT: Section[] = [
+  {
+    // A scanner drone sweeps the street: stop dead, hold still, be a lawn ornament.
+    id: 'act-natural',
+    title: 'Act natural',
+    beats: 20,
+    build: (s) => {
+      s.coins(0, 1, 4);
+      s.moment(5, { kind: 'freeze' });
+      s.coins(0, 8, 6);
+      s.ob('note', -1, 13);
+      s.ob('bins', 1, 15);
+      s.arcOver(1, 15);
+    },
+  },
+  {
+    // It comes back, looks longer, and there's a second pass.
+    id: 'act-natural-2',
+    title: 'Scanner sweep',
+    beats: 24,
+    build: (s) => {
+      s.moment(3, { kind: 'freeze', amount: 2.0 });
+      s.coins(0, 5, 3);
+      s.moment(9, { kind: 'freeze', amount: 3.2 });
+      s.coins(0, 11, 6);
+      s.ob('boxes', 0, 17);
+      s.arcOver(0, 17);
+    },
+  },
+  {
+    // A breather: the Agency van rolls alongside, Monday makes an offer, you answer with your feet.
+    id: 'the-offer',
+    title: 'The offer',
+    beats: 26,
+    pace: 0.72,
+    breather: true,
+    build: (s) => {
+      s.coins(0, 2, 6, { step: 1 });
+      s.moment(17, { kind: 'choice', id: 'offer', left: 'I HAVE A|MEETING AT 9', right: "FINE.|I'M IN." });
+      s.coins(-1, 18, 4);
+      s.coins(1, 18, 4);
+    },
+  },
+  {
+    // The camera swings round: a short cut through the back yards, side-on, jump and duck.
+    id: 'back-yards',
+    title: 'Short cut: back yards',
+    beats: 32,
+    build: (s) => {
+      s.moment(0, { kind: 'side', amount: 32 });
+      s.ob('bins', 0, 4);
+      s.arcOver(0, 4);
+      s.ob('dog', 0, 7);
+      s.arcOver(0, 7);
+      s.ob('sprinkler', 0, 10);
+      s.chain(0, 13, ['hedgeTop']);
+      s.ob('trampoline', 0, 17);
+      s.coins(0, 17.6, 6, { arc: 4.5, step: 0.4, y: 0.5 });
+      s.ob('boxes', 0, 22);
+      s.ob('sprinkler', 0, 24.5);
+      s.chain(0, 27, ['fence']);
+    },
+  },
+  {
+    // Mr Henderson's car, battery drained by Grabbers, across the road: run in place to push it.
+    id: 'jump-start',
+    title: 'Jump start',
+    beats: 22,
+    build: (s) => {
+      s.moment(3, { kind: 'push', amount: 14 });
+      s.coins(0, 9, 8, { step: 0.5 });
+      s.ob('note', -1, 16);
+      s.ob('note', 1, 17);
+    },
+  },
+  {
+    // Side-on again, up on the carports: jump the gaps between the roofs.
+    id: 'roof-hop',
+    title: 'Carport hop',
+    beats: 30,
+    build: (s) => {
+      s.moment(0, { kind: 'side', amount: 30 });
+      s.chain(0, 3, ['ramp', 'carport', 7, 'carport', 8, 'carport', 7, 'carport']);
+      s.special(0, 20, 3.4);
+      s.ob('bins', 0, 26.5);
+    },
+  },
+];
+
+const LISTS = [MOMENTS_OUT, RESIDENTIAL, LIVING, DOWNTOWN, KITCHEN, ALIENS_OUT, ALIENS_IN, EXPERT_OUT, EXPERT_IN];
 const sec = (id: string): Section => {
   const m = id.endsWith('~m');
   const base = m ? id.slice(0, -2) : id;
@@ -48,11 +141,30 @@ const CH1: Chapter = {
     zombies: [Y('Are those people or Grabbers?'), M('Phone zombies. Human. Mostly.')],
     'cold-brew': [F('The Church of Cold Brew is a front. Arms up, decline politely.')],
     'backyard-bounce': [M('Trampoline. Agency-issued. Probably.')],
-    rooftops: [F('Roofs are faster. Stay up there.')],
+    'act-natural': [Y('What’s that humming?')],
+    'act-natural-2': [F('Scanner’s back. And it’s suspicious now.')],
+    'the-offer': [M('Ease off, rookie. Catch your breath. We need to talk.'), M('The Agency wants you. Left or right, your call.')],
+    'roof-hop': [M('Carport roofs. Mind the gaps.')],
+  },
+  moments: {
+    freeze: [F('Scanner! FREEZE. You’re a lawn ornament now.')],
+    cleared: [M('Nobody here but us flamingos.')],
+    spotted: [A('HUMAN DETECTED. Also: nice shoes.'), F('Ornament’s blown. Run!')],
+    push: [Y('That’s Mr Henderson’s car.'), M('Grabbers drained the battery. Push it: run in place!')],
+    pushHelp: [M('Fine. I’ll help. Don’t tell Friday.')],
+    pushed: [F('It starts! Henderson honks thanks. Twice. Bit much.')],
+    side: [F('Short cut through the yards. Hop the fences, mind the dog.')],
+  },
+  choices: {
+    offer: [
+      [M('Your meeting is cancelled.'), Y('Since when?'), M('Since the Grabbers ate your calendar. You’re in.')],
+      [M('Silence. I’ll take that as a yes.')],
+      [F('Knew it. Welcome aboard, rookie.'), M('Paperwork later. Run now.')],
+    ],
   },
   bossIntro: [M('That salesman again. His pitch is 90 % static.'), F('Get behind his cart. Stomp the clipboard.')],
   bossWin: [Y('He… he peeled.'), M('IT WAS ALIENS ALL ALONG. It’s always aliens.'), F('The ads, the bills, the gutters: all theirs.')],
-  outro: [F('A saucer just tagged you, rookie. Hang on.'), M('Don’t fight the shrink. We’ll get you inside.')],
+  outro: [F('Agency shrink ray, rookie. Aim for your pet door.'), M('Don’t fight the shrink. Keep running.')],
 };
 
 const CH2: Chapter = {
@@ -153,10 +265,14 @@ const kitchen = { env: 'kitchen' as const, bpm: 124 };
 
 /** One pass of the story: five chapters, each about five minutes. */
 export const STORY: StageDef[] = [
+  // Chapter 1, paced like a workout: build, a breather with a choice, sprints broken by moments
+  // that ask for something else (freeze, push, side-on), then the boss.
   chapterStage(base('residential'), CH1, secs(
-    'out-the-door', 'first-contact', 'notes', 'two-way', 6, 'salesman', 'grabber-wave', 'hedge-tops', 'runaway', 6,
-    'double-parked', 'agency-drop', 'zombies', 'cold-brew', 6, 'traffic-jam', 'bus-stop', 'grabber-wave~m', 'backyard-bounce', 'rooftops', 6,
-    'two-way~m', 'sidewalk', 'fence-grind', 'first-contact~m', 6, 'carports', 'runaway~m', 'moving-day', 'convoy', 'rush-hour', 8,
+    'out-the-door', 'first-contact', 'act-natural', 'notes', 'two-way', 'the-offer',
+    'salesman', 'grabber-wave', 'hedge-tops', 'back-yards', 'runaway', 6,
+    'double-parked', 'jump-start', 'agency-drop', 'zombies', 'cold-brew', 6,
+    'traffic-jam', 'act-natural-2', 'grabber-wave~m', 'backyard-bounce', 'roof-hop', 6,
+    'first-contact~m', 'convoy', 'rush-hour', 8,
   ), { boss: 'salesman' }),
   chapterStage(base('living'), CH2, secs(
     'floor-level', 'scout-raid', 'popups', 'toy-race', 6, 'pillow-fort', 'tiny-stack', 'tightrope', 'remote', 6,
