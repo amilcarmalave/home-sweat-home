@@ -527,3 +527,84 @@ export function makeBossTv(screen: TvScreen): THREE.Group {
   g.userData.light = light;
   return g;
 }
+
+// ---------- chasers ----------
+
+/** The Late Fee: a walking past-due envelope with grabby arms. Faces -z (toward the runner ahead). */
+export function makeLateFee(): THREE.Group {
+  const g = new THREE.Group();
+  const paper = std('#f3ead6', 0.85);
+  const ink = std('#1a1a1a', 0.5);
+  const stamp = once('pastdue', () => tex.sign(['PAST DUE', 'FINAL NOTICE'], '#f3ead6', '#c0262d', 512, 360));
+  const body = new THREE.Group();
+  body.position.y = 1.0;
+  g.add(body);
+  const env = box(1.5, 1.05, 0.22, [paper, paper, paper, paper, std('#fff', 0.8, { map: stamp }), std('#fff', 0.8, { map: stamp })], 0, 0, 0);
+  body.add(env);
+  // Envelope flap (a triangle) on the side facing the runner, with the eyes.
+  const flapShape = new THREE.Shape();
+  flapShape.moveTo(-0.75, 0.52);
+  flapShape.lineTo(0.75, 0.52);
+  flapShape.lineTo(0, -0.1);
+  flapShape.closePath();
+  const flap = new THREE.Mesh(new THREE.ShapeGeometry(flapShape), std('#e6dcc4', 0.85, { side: THREE.DoubleSide }));
+  flap.position.z = -0.115;
+  flap.rotation.y = Math.PI;
+  body.add(flap);
+  for (const x of [-0.25, 0.25]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), std('#ffffff', 0.3));
+    eye.position.set(x, 0.05, -0.14);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), ink);
+    pupil.position.set(x, 0.03, -0.24);
+    const brow = box(0.22, 0.04, 0.03, ink, x, 0.2, -0.15, false);
+    brow.rotation.z = x < 0 ? -0.35 : 0.35;
+    body.add(eye, pupil, brow);
+  }
+  const arms = [-1, 1].map((s) => {
+    const a = cap(0.05, 0.6, ink);
+    a.geometry.translate(0, -0.35, 0);
+    a.position.set(s * 0.72, 0.15, 0);
+    body.add(a);
+    return a;
+  });
+  const legs = [-1, 1].map((s) => {
+    const l = cap(0.055, 0.6, ink);
+    l.geometry.translate(0, -0.35, 0);
+    l.position.set(s * 0.3, -0.5, 0);
+    body.add(l);
+    return l;
+  });
+  g.userData = { body, arms, legs };
+  return g;
+}
+
+/** The Robo-Vac: a (giant, to you) robot vacuum with a bumper and a mean blue eye. */
+export function makeRoboVac(): THREE.Group {
+  const g = new THREE.Group();
+  const shell = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.4, 0.8, 48), std('#2b2f36', 0.3, { metalness: 0.3 }));
+  shell.position.y = 0.5;
+  shell.castShadow = true;
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.0, 0.08, 48), std('#3b414b', 0.2, { metalness: 0.5 }));
+  top.position.y = 0.94;
+  const bumper = new THREE.Mesh(new THREE.TorusGeometry(2.38, 0.12, 8, 48, Math.PI), std('#111', 0.6));
+  bumper.rotation.set(Math.PI / 2, 0, 0);
+  bumper.position.y = 0.5;
+  const eye = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 10), std('#7fd3ff', 0.2, { emissive: '#3fb6ff', emissiveIntensity: 2 }));
+  eye.position.set(0, 0.8, -2.05);
+  const brushes = [-1, 1].map((s) => {
+    const b = new THREE.Group();
+    b.position.set(s * 1.6, 0.15, -1.6);
+    for (let i = 0; i < 6; i++) {
+      const bristle = box(0.06, 0.03, 0.9, std('#d0d0d0', 0.8), 0, 0, -0.45, false);
+      bristle.rotation.y = (i / 6) * Math.PI * 2;
+      b.add(bristle);
+    }
+    g.add(b);
+    return b;
+  });
+  const lidar = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.3, 20), std('#111', 0.4));
+  lidar.position.set(0, 1.1, 0.6);
+  g.add(shell, top, bumper, eye, lidar);
+  g.userData = { brushes, eye };
+  return g;
+}

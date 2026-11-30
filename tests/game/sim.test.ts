@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { ActionFrame, GameAction } from '../../src/input/actions';
 import { SalesmanBoss, SmartTvBoss } from '../../src/game/boss';
-import { KINDS, LANE_W, STAGES, beatLen, buildTrack, kindOf, type KindId, type Lane, type Section, type StageDef } from '../../src/game/content';
+import { KINDS, LANE_W, STAGES, beatLen, buildTrack, kindOf, type KindId, type Lane, type Section, type SectionBuilder, type StageDef } from '../../src/game/content';
 import { RunnerSim, TUNE, type GameEvent } from '../../src/game/sim';
 
 const DT = 1 / 60;
@@ -59,7 +59,8 @@ describe('RunnerSim', () => {
     let sim = start(oneStage('boxes'));
     let ev = runUntil(sim, 40);
     expect(has(ev, 'hit')).toBe(true);
-    expect(sim.hearts).toBe(TUNE.hearts - 1);
+    expect(sim.chase).toBeGreaterThan(0.8);
+    expect(sim.stumbles).toBe(1);
 
     sim = start(oneStage('boxes'));
     ev = runUntil(sim, 40, actAt(26, 'jump'));
@@ -129,15 +130,34 @@ describe('RunnerSim', () => {
     expect(has(ev, 'boostStart')).toBe(false);
   });
 
-  test('three hits fail the stage; retry restores hearts and score', () => {
-    const stage = oneStage(null, { build: (s) => [0, 2, 4, 6].forEach((b) => s.ob('mug', 0, b)) });
+  test('no lives: a second stumble while the chaser is on you = caught, then you keep running', () => {
+    // Mugs 2 beats (1 s) apart: stumble, then caught.
+    const stage = oneStage(null, { build: (s) => [0, 2].forEach((b) => s.ob('mug', 0, b)) });
     const sim = start(stage);
-    runUntil(sim, 200);
-    expect(sim.phase).toBe('failed');
-    sim.retryStage();
-    expect(sim.hearts).toBe(TUNE.hearts);
-    expect(sim.phase).toBe('countdown');
-    expect(sim.d).toBe(0);
+    sim.score = 10000;
+    const ev = runUntil(sim, 55);
+    expect(has(ev, 'hit')).toBe(true);
+    expect(has(ev, 'caught')).toBe(true);
+    expect(sim.timesCaught).toBe(1);
+    expect(sim.combo).toBe(0);
+    expect(sim.score).toBeLessThan(10000);
+    // Released: running again, chaser gone, no game over.
+    runUntil(sim, 90);
+    expect(has(runUntil(sim, 91), 'caught')).toBe(false);
+    expect(sim.phase).toBe('running');
+    expect(sim.caughtT).toBe(0);
+    expect(sim.chase).toBe(0);
+  });
+
+  test('clean running lets the chaser fall back; a later stumble is just a stumble', () => {
+    // Mugs 20 beats (10 s) apart: two stumbles, never caught.
+    const stage = oneStage(null, { build: (s: SectionBuilder) => [0, 20].forEach((b) => s.ob('mug', 0, b)) });
+    stage.sections[0].beats = 40;
+    const sim = start(stage);
+    const ev = runUntil(sim, 30 + 6 * 22);
+    expect(ev.filter((e) => e.type === 'hit').length).toBe(2);
+    expect(has(ev, 'caught')).toBe(false);
+    expect(has(ev, 'chaserGone')).toBe(true);
   });
 
   test('a full boost meter smashes obstacles instead of hitting', () => {
@@ -214,7 +234,6 @@ describe('bosses', () => {
 
   test('the Smart TV: arms up only counts during Skip Intro', () => {
     const sim = start(oneStage(null, { boss: 'tv', bossBeats: 120, setting: 'indoor' }));
-    sim.hearts = 99;
     runUntil(sim, sim.track.bossStart + 1);
     const tv = sim.boss as SmartTvBoss;
     expect(tv).toBeInstanceOf(SmartTvBoss);

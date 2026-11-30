@@ -23,7 +23,7 @@ const hub = new ActionHub().add(new KeyboardActions(window)).add(new TouchAction
 //   hub.add(new ControllerActionSource(new PoseActionDetector(...), 'camera'));
 
 // ---------- state ----------
-type Screen = 'start' | 'play' | 'paused' | 'failed' | 'finished';
+type Screen = 'start' | 'play' | 'paused' | 'finished';
 let screen: Screen = 'start';
 let look: RunnerLook = 'man';
 try {
@@ -73,7 +73,6 @@ function show(next: Screen) {
   screen = next;
   $('startScreen').hidden = next !== 'start';
   $('pauseScreen').hidden = next !== 'paused';
-  $('failScreen').hidden = next !== 'failed';
   $('finishScreen').hidden = next !== 'finished';
   hud.hidden = next === 'start';
   music.setPaused(next === 'paused' || next === 'start');
@@ -112,17 +111,9 @@ function resume() {
   show('play');
 }
 
-function retry() {
-  sim.retryStage();
-  world.resetStage();
-  show('play');
-  stageCard();
-}
-
 $('startBtn').addEventListener('click', startRun);
 $('againBtn').addEventListener('click', startRun);
 $('resumeBtn').addEventListener('click', resume);
-$('retryBtn').addEventListener('click', retry);
 $('restartBtn').addEventListener('click', startRun);
 $('pauseBtn').addEventListener('click', pause);
 $('devBtn').addEventListener('click', () => {
@@ -137,7 +128,6 @@ window.addEventListener('keydown', (e) => {
   } else if (e.code === 'Enter') {
     if (screen === 'start' || screen === 'finished') startRun();
     else if (screen === 'paused') resume();
-    else if (screen === 'failed') retry();
   } else if (e.code === 'Backquote') {
     devOn = !devOn;
     dev.hidden = !devOn;
@@ -156,7 +146,10 @@ const el = {
   stageName: $('stageName'),
   stageNum: $('stageNum'),
   sizeChip: $('sizeChip'),
-  hearts: $('hearts'),
+  chaser: $('chaser'),
+  chaserName: $('chaserName'),
+  chaserFill: $('chaserFill'),
+  dangerFlash: $('dangerFlash'),
   specials: $('specials'),
   score: $('score'),
   mult: $('mult'),
@@ -295,7 +288,6 @@ function renderLines(dt: number) {
   }
 }
 
-let lastHearts = -1;
 let lastSpecials = '';
 function renderHud() {
   const s = sim.stage;
@@ -304,10 +296,14 @@ function renderHud() {
   el.stageNum.textContent = `${sim.stageIndex + 1}/${sim.stages.length}`;
   el.sizeChip.textContent = s.sizeLabel;
   el.sizeChip.className = `chip sz ${s.setting === 'outdoor' ? 'out' : 'in'}`;
-  if (lastHearts !== sim.hearts) {
-    lastHearts = sim.hearts;
-    el.hearts.innerHTML = Array.from({ length: TUNE.hearts }, (_, i) => `<span class="${i < sim.hearts ? '' : 'lost'}">❤️</span>`).join('');
+  const chasing = sim.chase > 0 || sim.caughtT > 0;
+  el.chaser.hidden = !chasing;
+  if (chasing) {
+    el.chaserName.textContent = sim.caughtT > 0 ? `${sim.chaserName} got you!` : `${sim.chaserName} is on you: run clean!`;
+    el.chaserFill.style.width = `${(sim.caughtT > 0 ? 1 : sim.chase) * 100}%`;
+    el.chaser.classList.toggle('hot', sim.chase > 0.6);
   }
+  el.dangerFlash.style.opacity = String(sim.caughtT > 0 ? 1 : sim.chase * 0.7);
   const sp = `${s.specialKind === 'parcel' ? '📦' : '🧦'} ${sim.specials}/${sim.specialsTotal}`;
   if (sp !== lastSpecials) {
     lastSpecials = sp;
@@ -355,7 +351,7 @@ function renderDev(dt: number) {
     `stage ${sim.stage.id}  d ${sim.d.toFixed(1)}/${sim.track.length.toFixed(0)}  beat ${sim.beat.toFixed(1)}  v ${sim.speed.toFixed(1)} m/s  music ${music.intensity}${music.muted ? ' (muted)' : ''}`,
     `lane ${sim.lane}  x ${sim.x.toFixed(2)}  y ${sim.y.toFixed(2)}  vy ${sim.vy.toFixed(1)}  ${sim.grounded ? 'ground' : 'air'}${sim.groundH ? ` on ${sim.groundH}` : ''}`,
     `crouch ${sim.crouching ? sim.duckT.toFixed(2) : '-'}  held ${f.crouchHeld}  effort in ${f.effort.toFixed(2)} / ${sim.effort.toFixed(2)}`,
-    `boost ${(sim.boost * 100).toFixed(0)}%${sim.boosting ? ` ON ${sim.boostT.toFixed(1)}s` : ''}  combo ${sim.combo} ×${sim.mult.toFixed(2)}  ♥${sim.hearts}  inv ${sim.invulnT.toFixed(1)}`,
+    `boost ${(sim.boost * 100).toFixed(0)}%${sim.boosting ? ` ON ${sim.boostT.toFixed(1)}s` : ''}  combo ${sim.combo} ×${sim.mult.toFixed(2)}  chase ${sim.chase.toFixed(2)}${sim.caughtT > 0 ? ' CAUGHT' : ''} caught ${sim.timesCaught}  inv ${sim.invulnT.toFixed(1)}`,
     `boss ${b ? `${b.name} hp ${b.hp} ${b.state ?? ''} gap ${b.gap?.toFixed(1) ?? '-'}` : sim.inBoss ? 'done' : `in ${(sim.track.bossStart - sim.d).toFixed(0)} m`}  close calls ${sim.closeCalls}`,
     `sources ${hub.sourceIds.join('+')}  lane abs ${f.lane ?? '-'}  tracked ${f.tracked}`,
     `actions ${log || '-'}`,
@@ -421,9 +417,24 @@ function feedback(events: GameEvent[]) {
         break;
       case 'hit':
         world.onHit();
-        callout(`OUCH · ${e.label} <em>−${TUNE.hitPenalty}</em>`, 'bad');
+        callout(`STUMBLE · ${e.label}`, 'bad');
+        bigWord(`${e.chaser.toUpperCase()}!`, 'bad');
         sfx.hit();
+        sfx.chaser();
         navigator.vibrate?.(120);
+        break;
+      case 'caught':
+        world.onHit();
+        bigWord('CAUGHT!', 'bad');
+        callout(`${e.chaser} · <em>−${e.penalty}</em> · combo lost`, 'bad');
+        sfx.caught();
+        navigator.vibrate?.([80, 60, 160]);
+        break;
+      case 'released':
+        bigWord('KEEP GOING!', 'good');
+        break;
+      case 'chaserGone':
+        callout('Shook it off!', 'small');
         break;
       case 'jump':
         sfx.jump();
@@ -448,12 +459,6 @@ function feedback(events: GameEvent[]) {
           }, 200);
         }
         break;
-      case 'fail':
-        window.setTimeout(() => {
-          $('failTitle').textContent = sim.stage.setting === 'outdoor' ? 'The porch traffic won this round' : 'Lost in the living room';
-          show('failed');
-        }, 900);
-        break;
       case 'finish': {
         const b = Math.max(best(), e.score);
         try {
@@ -468,6 +473,7 @@ function feedback(events: GameEvent[]) {
           $('finCombo').textContent = String(sim.bestCombo);
           $('finClose').textContent = String(sim.closeCalls);
           $('finBosses').textContent = `${sim.bossesBeaten}/2`;
+          $('finCaught').textContent = String(sim.timesCaught);
           show('finished');
         }, 1400);
         break;
@@ -494,7 +500,7 @@ function frame(now: number) {
 function advance(dt: number, now: number) {
   lastFrame = hub.poll(now);
   noteInput(lastFrame);
-  const running = screen === 'play' || screen === 'failed' || screen === 'finished';
+  const running = screen === 'play' || screen === 'finished';
   let simDt = dt;
   if (slow.left > 0) {
     slow.left -= dt;
@@ -524,6 +530,7 @@ requestAnimationFrame(frame);
   },
   hub,
   music,
+  world,
   /**
    * Debug: run `frames` frames of 1/60 s right now (works while the tab is
    * hidden). `each` runs before every frame, e.g. to dispatch key events.

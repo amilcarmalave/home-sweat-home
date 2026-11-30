@@ -19,7 +19,12 @@ export const TUNE = {
   hitHalfWidth: 0.8,
   coinHalfWidth: 0.95,
   magnetHalfWidth: 3.4,
-  hearts: 3,
+  /** A second stumble within this many seconds of the first = caught. */
+  catchWindow: 5,
+  /** Seconds of clean running for the chaser to fall all the way back. */
+  chaseFall: 6,
+  caughtTime: 1.6,
+  stumblePenalty: 25,
   hitPenalty: 50,
   invuln: 1.4,
   stumble: 0.7,
@@ -35,7 +40,7 @@ export const TUNE = {
   specialPoints: 500,
 } as const;
 
-export type Phase = 'countdown' | 'running' | 'beam' | 'failed' | 'finished';
+export type Phase = 'countdown' | 'running' | 'beam' | 'finished';
 
 export type WordTone = 'good' | 'great' | 'bad' | 'boss';
 
@@ -50,7 +55,10 @@ export type GameEvent =
   | { type: 'special'; points: number; name: string; count: number; total: number; lane: Lane; z: number; y: number }
   | { type: 'word'; text: string; tone: WordTone }
   | { type: 'slowmo'; seconds: number; scale: number }
-  | { type: 'hit'; label: string; hearts: number }
+  | { type: 'hit'; label: string; chaser: string }
+  | { type: 'caught'; penalty: number; chaser: string }
+  | { type: 'released' }
+  | { type: 'chaserGone' }
   | { type: 'jump' }
   | { type: 'land' }
   | { type: 'boostReady' }
@@ -62,7 +70,6 @@ export type GameEvent =
   | { type: 'bossEnd'; won: boolean }
   | { type: 'beam' }
   | { type: 'stage'; index: number; stage: StageDef }
-  | { type: 'fail' }
   | { type: 'finish'; score: number };
 
 export interface SimOptions {
@@ -100,7 +107,13 @@ export class RunnerSim {
   airT = 0;
   jumpBufferT = 0;
 
-  hearts: number = TUNE.hearts;
+  /** How close the chaser is: 0 = gone, 1 = right behind you. */
+  chase = 0;
+  /** Seconds left of being caught (held, not running). */
+  caughtT = 0;
+  timesCaught = 0;
+  stumbles = 0;
+  private lastStumbleT = -99;
   score = 0;
   stageStartScore = 0;
   combo = 0;
@@ -201,7 +214,8 @@ export class RunnerSim {
     this.grounded = true;
     this.groundH = 0;
     this.duckT = 0;
-    this.hearts = TUNE.hearts;
+    this.chase = 0;
+    this.caughtT = 0;
     this.invulnT = 0;
     this.stumbleT = 0;
     this.sectionIdx = 0;
@@ -252,7 +266,6 @@ export class RunnerSim {
           this.setPhase('running');
         }
         return;
-      case 'failed':
       case 'finished':
         this.speed *= Math.pow(0.05, dt);
         return;
@@ -337,6 +350,24 @@ export class RunnerSim {
   }
 
   private run(dt: number, frame: ActionFrame) {
+    if (this.caughtT > 0) {
+      // Held by the chaser: no running, no input, then off you go with a head start.
+      this.caughtT -= dt;
+      this.speed *= Math.pow(0.02, dt);
+      this.d += this.speed * dt;
+      if (this.caughtT <= 0) {
+        this.caughtT = 0;
+        this.chase = 0;
+        this.invulnT = 2;
+        this.emit({ type: 'released' });
+      }
+      return;
+    }
+    // Clean running lets the chaser fall back.
+    if (this.chase > 0 && this.stumbleT <= 0) {
+      this.chase = Math.max(0, this.chase - dt / TUNE.chaseFall);
+      if (this.chase === 0) this.emit({ type: 'chaserGone' });
+    }
     for (const e of frame.events) {
       switch (e.action) {
         case 'laneLeft':
@@ -583,26 +614,49 @@ export class RunnerSim {
     for (const o of this.dyn) check(o);
   }
 
-  /** Take a hit (also used by bosses). Returns false while invulnerable or boosting. */
+  /** Who is chasing you on this stage. */
+  get chaserName(): string {
+    return this.stage.setting === 'outdoor' ? 'The Late Fee' : 'The Robo-Vac';
+  }
+
+  /**
+   * Take a hit (also used by bosses). No lives: a hit is a stumble and the
+   * chaser closes in; a second stumble while it's still on you means you're
+   * caught, which costs points and your combo, and then you run on.
+   * Returns false while invulnerable or boosting.
+   */
   hitPlayer(label: string): boolean {
-    if (this.invulnT > 0 || this.boosting) return false;
-    this.hearts--;
-    this.combo = 0;
-    this.score = Math.max(this.stageStartScore, this.score - TUNE.hitPenalty);
+    if (this.invulnT > 0 || this.boosting || this.caughtT > 0) return false;
+    this.duckT = 0;
+    if (this.chase > 0 && this.time - this.lastStumbleT < TUNE.catchWindow) {
+      this.caught();
+      return true;
+    }
+    this.stumbles++;
+    this.lastStumbleT = this.time;
+    this.chase = 1;
+    this.combo = Math.floor(this.combo / 2);
+    this.score = Math.max(0, this.score - TUNE.stumblePenalty);
     this.invulnT = TUNE.invuln;
     this.stumbleT = TUNE.stumble;
-    this.duckT = 0;
     if (this.grounded) {
       // A little bump up off the ground.
       this.vy = 5;
       this.grounded = false;
     }
-    this.emit({ type: 'hit', label, hearts: this.hearts });
-    if (this.hearts <= 0) {
-      this.setPhase('failed');
-      this.emit({ type: 'fail' });
-    }
+    this.emit({ type: 'hit', label, chaser: this.chaserName });
     return true;
+  }
+
+  private caught() {
+    this.timesCaught++;
+    const penalty = Math.max(200, Math.min(2000, Math.round(this.score * 0.05)));
+    this.score = Math.max(0, this.score - penalty);
+    this.combo = 0;
+    if (!this.boosting) this.boost = 0;
+    this.caughtT = TUNE.caughtTime;
+    this.stumbleT = 0;
+    this.emit({ type: 'caught', penalty, chaser: this.chaserName });
   }
 
   private collect() {

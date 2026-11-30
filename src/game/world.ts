@@ -3,7 +3,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { makeCap, makeCoin, makeRunner, tex, type Runner, type RunnerLook } from './art';
 import { SalesmanBoss, SmartTvBoss } from './boss';
 import type { PlacedCoin, PlacedObstacle, Track } from './content';
-import { box, makeBossTv, makeGolfCart, makeObstacle, makeSpecial, std, TvScreen } from './props';
+import { box, makeBossTv, makeGolfCart, makeLateFee, makeObstacle, makeRoboVac, makeSpecial, std, TvScreen } from './props';
 import { TUNE, type RunnerSim } from './sim';
 
 const LW = TUNE.laneW;
@@ -328,6 +328,9 @@ export class World {
   private cart: THREE.Group | null = null;
   private tv: THREE.Group | null = null;
   private tvScreen: TvScreen | null = null;
+  private chaser: THREE.Group | null = null;
+  private chaserX = 0;
+  private chaserBack = 30;
   private shake = 0;
   private time = 0;
   private hitFlash = 0;
@@ -404,8 +407,11 @@ export class World {
     }
     for (const l of this.live.values()) this.scene.remove(l.obj);
     this.live.clear();
-    for (const o of [this.cart, this.tv]) if (o) this.scene.remove(o);
+    for (const o of [this.cart, this.tv, this.chaser]) if (o) this.scene.remove(o);
     this.cart = this.tv = null;
+    this.chaser = sim.stage.setting === 'outdoor' ? makeLateFee() : makeRoboVac();
+    this.chaser.visible = false;
+    this.scene.add(this.chaser);
     const s = sim.stage;
     this.env = s.setting === 'outdoor' ? residentialEnv(sim.track) : livingEnv(sim.track);
     // The sidewalk route.
@@ -621,6 +627,41 @@ export class World {
     }
   }
 
+  /** The chaser closes in after a stumble and falls back with clean running. */
+  private renderChaser(sim: RunnerSim, dt: number) {
+    const c = this.chaser;
+    if (!c) return;
+    const outdoor = sim.stage.setting === 'outdoor';
+    const far = outdoor ? 16 : 20;
+    const near = outdoor ? 2.2 : 4.4;
+    const want = sim.caughtT > 0 ? (outdoor ? 0.6 : 2.2) : sim.chase > 0 ? near + (far - near) * (1 - sim.chase) : 40;
+    // Bursts in fast from behind the camera, then hangs on; drifts back as the chase cools.
+    const rate = want < this.chaserBack ? (sim.caughtT > 0 ? 12 : 7) : 1.5;
+    this.chaserBack += (want - this.chaserBack) * Math.min(1, dt * rate);
+    // Half a lane to the side (outdoors) so it never hides the runner.
+    const side = outdoor && sim.caughtT <= 0 ? (sim.x <= 0 ? 1.25 : -1.25) : 0;
+    this.chaserX += (sim.x + side - this.chaserX) * Math.min(1, dt * 4);
+    c.visible = this.chaserBack < 30 && sim.phase !== 'beam';
+    if (!c.visible) return;
+    c.position.set(this.chaserX, 0, -sim.d + this.chaserBack);
+    const t = this.time;
+    const u = c.userData;
+    if (outdoor) {
+      const body = u.body as THREE.Group;
+      body.position.y = 1.0 + Math.abs(Math.sin(t * 12)) * 0.12;
+      body.rotation.z = Math.sin(t * 6) * 0.08;
+      (u.legs as THREE.Mesh[]).forEach((l, i) => (l.rotation.x = Math.sin(t * 12 + i * Math.PI) * 0.8));
+      (u.arms as THREE.Mesh[]).forEach((a, i) => {
+        a.rotation.x = sim.caughtT > 0 ? -2.2 : -1.4 + Math.sin(t * 10 + i) * 0.4;
+        a.rotation.z = (i ? -1 : 1) * 0.3;
+      });
+    } else {
+      for (const b of u.brushes as THREE.Group[]) b.rotation.y += dt * 25;
+      c.rotation.y = Math.sin(t * 2) * 0.15;
+      ((u.eye as THREE.Mesh).material as THREE.MeshStandardMaterial).emissiveIntensity = 1.5 + Math.sin(t * 8);
+    }
+  }
+
   /** Screen positions (CSS %) for speech bubbles: set pieces ahead and the boss. */
   bubbles(sim: RunnerSim): Bubble[] {
     const out: Bubble[] = [];
@@ -653,6 +694,7 @@ export class World {
       this.sparkles.update(dt);
     }
     this.renderBosses(sim);
+    this.renderChaser(sim, paused ? 0 : dt);
     const d = sim.d;
 
     // Runner.
@@ -694,7 +736,7 @@ export class World {
         vy: sim.vy,
       });
     }
-    r.visible = !(sim.invulnT > 0 && Math.floor(this.time * 14) % 2 === 0);
+    r.visible = !(sim.invulnT > 0 && Math.floor(this.time * 16) % 3 === 0);
     (this.boostGlow.material as THREE.MeshBasicMaterial).opacity = sim.boosting ? 0.1 + 0.05 * Math.sin(this.time * 18) : 0;
     this.boostGlow.position.y = sim.crouching ? 0.5 : 0.95;
 

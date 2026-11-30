@@ -54,6 +54,11 @@ export const sfx = {
     tone(300, 300, { type: 'sawtooth', to: 80, gain: 0.1 });
     tone(1500, 120, { type: 'square', gain: 0.04, delay: 0.05 });
   },
+  chaser: () => [220, 233].forEach((f, i) => tone(f, 180, { type: 'square', gain: 0.05, delay: i * 0.18 })),
+  caught: () => {
+    tone(160, 500, { type: 'sawtooth', to: 50, gain: 0.12 });
+    tone(110, 500, { type: 'square', to: 40, gain: 0.06, delay: 0.1 });
+  },
   beam: () => {
     tone(200, 2600, { type: 'sine', to: 900, gain: 0.07 });
     tone(203, 2600, { type: 'sine', to: 905, gain: 0.05 });

@@ -115,15 +115,40 @@ body {
   gap: 6px;
   font-size: 14px;
 }
-.hearts {
-  display: flex;
+.chaser {
+  position: absolute;
+  left: 50%;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: grid;
+  justify-items: center;
   gap: 4px;
-  font-size: clamp(16px, 2.6vw, 22px);
-  filter: drop-shadow(0 1px 2px #000);
+  font-family: var(--font);
+  font-weight: 800;
+  font-size: clamp(12px, 2vw, 15px);
+  color: #fff;
+  background: rgba(150, 20, 30, 0.88);
+  padding: 6px 14px 8px;
+  border-radius: 10px;
+  white-space: nowrap;
 }
-.hearts .lost {
-  opacity: 0.25;
-  filter: grayscale(1);
+.chaser .meter {
+  width: clamp(120px, 22vw, 200px);
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.25);
+  overflow: hidden;
+}
+.chaser .meter i {
+  display: block;
+  height: 100%;
+  background: #fff;
+}
+.chaser.hot {
+  animation: promptPulse 0.3s ease-in-out infinite alternate;
+}
+.flash.danger {
+  background: linear-gradient(to top, rgba(200, 20, 30, 0.6), transparent 35%);
 }
 .pause-btn {
   pointer-events: auto;
