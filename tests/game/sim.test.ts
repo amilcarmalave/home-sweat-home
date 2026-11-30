@@ -298,6 +298,56 @@ describe('the high road', () => {
   });
 });
 
+describe('power-ups', () => {
+  const withPower = (kind: import('../../src/game/content').PowerKind, more: (s: SectionBuilder) => void = () => {}) =>
+    start(oneStage(null, { build: (s) => { s.power(0, 0, kind); more(s); } }));
+
+  test('the Big Umbrella turns a fall into a glide', () => {
+    const sim = withPower('umbrella');
+    runUntil(sim, 32);
+    expect(sim.power).toBe('umbrella');
+    sim.y = 3;
+    sim.grounded = false;
+    sim.vy = 0;
+    for (let i = 0; i < 30; i++) sim.step(DT, frame());
+    expect(sim.vy).toBeGreaterThanOrEqual(-2.3);
+    expect(sim.y).toBeGreaterThan(1.8);
+  });
+
+  test('the cart ride smashes low stuff instead of stumbling', () => {
+    const sim = withPower('cart', (s) => s.ob('boxes', 0, 3));
+    const ev = runUntil(sim, 60);
+    expect(has(ev, 'smash')).toBe(true);
+    expect(has(ev, 'hit')).toBe(false);
+  });
+
+  test('the agent suit: the chaser cannot catch you, and points double', () => {
+    const sim = withPower('suit', (s) => [2, 4].forEach((b) => s.ob('mug', 0, b)));
+    const ev = runUntil(sim, 70);
+    expect(sim.power).toBe('suit');
+    expect(has(ev, 'caught')).toBe(false);
+  });
+
+  test('the paper airplane flies over the floor clutter', () => {
+    const sim = withPower('plane', (s) => [2, 3, 4].forEach((b) => s.ob('cable', 0, b)));
+    const ev = runUntil(sim, 58);
+    expect(has(ev, 'hit')).toBe(false);
+    expect(sim.y).toBeGreaterThan(2.5);
+  });
+
+  test('the coupon magnet pulls coins in from the other lanes', () => {
+    const sim = withPower('magnet', (s) => { s.coins(-1, 2, 6); s.coins(1, 2, 6); });
+    runUntil(sim, 60);
+    expect(sim.coins).toBeGreaterThanOrEqual(10);
+  });
+
+  test('the dealer hands out power-ups in an endless run', async () => {
+    const { dealPlace } = await import('../../src/game/dealer');
+    const n = [0, 1, 2, 3, 4, 5].reduce((a, i) => a + buildTrack(dealPlace(i, 9)).powers.length, 0);
+    expect(n).toBeGreaterThan(3);
+  });
+});
+
 describe('platforms', () => {
   test('run up a ramp onto the van, jump to the bus top deck', () => {
     const sim = start(oneStage(null, { build: (s) => s.chain(0, 0, ['ramp', 'van', 1.5, 'bus']) }));

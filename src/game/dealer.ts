@@ -5,7 +5,7 @@
  * pattern needs no table. The endless director rotates places (outdoor zones
  * and shrunk-down rooms) and puts a boss at the end of every third place.
  */
-import { KINDS, LIVING, RESIDENTIAL, mirrored, rest, type BossKind, type EnvKind, type Lane, type Section, type SectionBuilder, type StageDef } from './content';
+import { KINDS, LIVING, RESIDENTIAL, mirrored, rest, type PowerKind, type BossKind, type EnvKind, type Lane, type Section, type SectionBuilder, type StageDef } from './content';
 import { DOWNTOWN, KITCHEN } from './session';
 
 /** Small seeded PRNG (mulberry32). */
@@ -55,6 +55,7 @@ export function rate(section: Section): Rated {
     coins: () => {},
     arcOver: () => {},
     special: () => {},
+    power: () => {},
     zone: () => {},
   };
   section.build(b);
@@ -150,11 +151,15 @@ export function dealPlace(n: number, seed = 1): StageDef {
     sections.push(sec);
     beats += sec.beats;
     // Breathers: every 2 patterns early on, every 3 later, and shorter as it gets harder.
+    // Some breathers carry a power-up.
     if (++sinceRest >= (diff < 0.5 ? 2 : 3)) {
       sinceRest = 0;
       const lane = ([-1, 0, 1] as Lane[])[(rand() * 3) | 0];
       const b = Math.round(8 - diff * 4);
-      sections.push(rest(b, lane));
+      const r = rest(b, lane);
+      const pool: PowerKind[] = place.setting === 'outdoor' ? ['umbrella', 'cart', 'magnet', 'suit'] : ['plane', 'umbrella', 'magnet', 'suit'];
+      const kind = rand() < 0.55 ? pool[(rand() * pool.length) | 0] : null;
+      sections.push(kind ? { ...r, id: `${r.id}-${kind}-${k}`, build: (s) => (r.build(s), s.power(-lane as Lane, b / 2, kind)) } : r);
       beats += b;
     }
   }

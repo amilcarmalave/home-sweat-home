@@ -1,6 +1,6 @@
 import type { ActionFrame, GameActionEvent } from '../input/actions';
 import { makeBoss, type Boss } from './boss';
-import { LANE_W, STAGES, buildTrack, type Lane, type PlacedObstacle, type StageDef, type Track } from './content';
+import { LANE_W, STAGES, buildTrack, type Lane, type PlacedObstacle, type PowerKind, type StageDef, type Track } from './content';
 import { transitionBetween, type Transition } from './session';
 
 /** Tuning. Same at both sizes: only the art scales. */
@@ -66,6 +66,8 @@ export type GameEvent =
   | { type: 'released' }
   | { type: 'runOver'; score: number }
   | { type: 'grindStart' }
+  | { type: 'power'; kind: PowerKind; seconds: number }
+  | { type: 'powerEnd'; kind: PowerKind }
   | { type: 'incoming'; lane: Lane; kind: string; id: number }
   | { type: 'chaserGone' }
   | { type: 'jump' }
@@ -136,6 +138,10 @@ export class RunnerSim {
     return 1 + Math.min(TUNE.paceCap, (this.runTime / 60) * TUNE.pacePerMin);
   }
 
+  /** The active power-up and its seconds left. */
+  power: PowerKind | null = null;
+  powerT = 0;
+  powerMax = 0;
   /** A lane iced by the Fridge: a lane change from it slides you two lanes. */
   icedLane: Lane | null = null;
   /** How close the chaser is: 0 = gone, 1 = right behind you. */
@@ -202,7 +208,7 @@ export class RunnerSim {
 
   /** Everything that multiplies points right now. */
   get mult(): number {
-    return this.comboMult * (this.boosting ? 2 : 1) * (1 + 0.5 * this.effort);
+    return this.comboMult * (this.boosting ? 2 : 1) * (this.power === 'suit' ? 2 : 1) * (1 + 0.5 * this.effort);
   }
 
   /** Stage progress 0..1. */
@@ -259,6 +265,8 @@ export class RunnerSim {
     this.chase = 0;
     this.caughtT = 0;
     this.icedLane = null;
+    this.power = null;
+    this.powerT = 0;
     this.invulnT = 0;
     this.stumbleT = 0;
     this.sectionIdx = 0;
@@ -468,6 +476,7 @@ export class RunnerSim {
     this.cruise = Math.min(cap, Math.max(this.cruise, s.baseSpeed * this.paceMult * sectionPace * (1 + TUNE.effortSpeed * this.effort)));
     let target = this.cruise;
     if (this.boosting) target *= TUNE.boostSpeed;
+    if (this.power === 'cart') target *= 1.25;
     if (this.stumbleT > 0) target *= 0.55;
     // Speed up briskly; settle back from a boost gently.
     this.speed += (target - this.speed) * Math.min(1, dt * (target > this.speed ? 4 : 1.2));
@@ -489,8 +498,15 @@ export class RunnerSim {
     // Vertical, with ride-able tops as ground.
     const prevY = this.y;
     this.groundH = this.supportUnder(prevY);
+    if (this.power === 'plane') {
+      // Paper airplane: hold a cruising height over everything, ease toward it.
+      this.vy = (3.4 - this.y) * 4;
+      this.grounded = false;
+    }
     if (!this.grounded || this.y > this.groundH) {
-      this.vy -= TUNE.gravity * dt;
+      const gliding = this.power === 'umbrella' && this.vy < 0;
+      this.vy -= TUNE.gravity * (gliding ? 0.25 : this.power === 'plane' ? 0 : 1) * dt;
+      if (gliding) this.vy = Math.max(this.vy, -2.2);
       this.y += this.vy * dt;
       this.airT += dt;
       this.grounded = false;
@@ -520,6 +536,7 @@ export class RunnerSim {
 
     this.collide(prevD);
     this.collect();
+    this.updatePower(dt);
     this.updateGrind(dt);
 
     // Timers and boost.
@@ -760,10 +777,10 @@ export class RunnerSim {
         }
         return;
       }
-      if (this.boosting) {
+      if (this.boosting || (this.power === 'cart' && d.type === 'low' && !d.ride)) {
         o.smashed = true;
         const points = this.award(50);
-        this.emit({ type: 'smash', points, label: 'SMASH' });
+        this.emit({ type: 'smash', points, label: this.boosting ? 'SMASH' : 'CART CRASH' });
       } else if (this.invulnT <= 0) {
         o.hit = true;
         this.hitPlayer(d.label);
@@ -774,6 +791,30 @@ export class RunnerSim {
       check(o);
     }
     for (const o of this.dyn) check(o);
+  }
+
+  private updatePower(dt: number) {
+    const h = this.crouching ? TUNE.crouchH : TUNE.standH;
+    for (const p of this.track.powers) {
+      if (p.z > this.d + 1) break;
+      if (p.taken || Math.abs(p.z - this.d) > 1 || !this.lateral(p.lane * TUNE.laneW, TUNE.coinHalfWidth)) continue;
+      const c = 0.7 + p.y;
+      if (c < this.y - 0.4 || c > this.y + h + 0.4) continue;
+      p.taken = true;
+      if (this.power) this.emit({ type: 'powerEnd', kind: this.power });
+      this.power = p.kind;
+      this.powerT = this.powerMax = { umbrella: 9, cart: 7, magnet: 10, suit: 10, plane: 6 }[p.kind];
+      this.emit({ type: 'power', kind: p.kind, seconds: this.powerT });
+      this.word({ umbrella: 'BIG UMBRELLA!', cart: 'CART RIDE!', magnet: 'COUPON MAGNET!', suit: 'AGENT SUIT!', plane: 'PAPER AIRPLANE!' }[p.kind], 'great');
+    }
+    if (this.power) {
+      this.powerT -= dt;
+      if (this.powerT <= 0) {
+        this.emit({ type: 'powerEnd', kind: this.power });
+        this.power = null;
+        this.powerT = 0;
+      }
+    }
   }
 
   private grindT = 0;
@@ -817,7 +858,7 @@ export class RunnerSim {
   hitPlayer(label: string): boolean {
     if (this.invulnT > 0 || this.boosting || this.caughtT > 0) return false;
     this.duckT = 0;
-    if (this.chase > 0 && this.time - this.lastStumbleT < TUNE.catchWindow) {
+    if (this.chase > 0 && this.time - this.lastStumbleT < TUNE.catchWindow && this.power !== 'suit') {
       this.caught();
       return true;
     }
@@ -855,7 +896,7 @@ export class RunnerSim {
 
   /** A boss (the Bills) caught you directly. */
   catchPlayer() {
-    if (this.caughtT > 0 || this.invulnT > 0) return;
+    if (this.caughtT > 0 || this.invulnT > 0 || this.power === 'suit') return;
     this.caught();
   }
 
@@ -872,11 +913,11 @@ export class RunnerSim {
 
   private collect() {
     const h = this.crouching ? TUNE.crouchH : TUNE.standH;
-    const half = this.boosting ? TUNE.magnetHalfWidth : TUNE.coinHalfWidth;
+    const half = this.boosting || this.power === 'magnet' ? TUNE.magnetHalfWidth : TUNE.coinHalfWidth;
     const reach = (c: { lane: Lane; z: number; y: number; taken: boolean }, magnet: boolean) => {
       if (c.taken || Math.abs(c.z - this.d) > 0.9 || !this.lateral(c.lane * TUNE.laneW, magnet ? half : TUNE.coinHalfWidth)) return false;
       const center = 0.7 + c.y;
-      return (magnet && this.boosting) || (center >= this.y - 0.3 && center <= this.y + h + 0.3);
+      return (magnet && (this.boosting || this.power === 'magnet')) || (center >= this.y - 0.3 && center <= this.y + h + 0.3);
     };
     for (const c of [...this.track.coins.filter((x) => x.z <= this.d + 1 && x.z >= this.d - 1), ...this.dynCoins]) {
       if (!reach(c, true)) continue;

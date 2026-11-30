@@ -366,6 +366,12 @@ function renderHud() {
     el.bossHp.innerHTML = Array.from({ length: b.maxHp }, (_, i) => `<i class="${i < b.hp ? 'on' : ''}"></i>`).join('');
   }
   renderBubbles();
+  const pw = $('power');
+  pw.hidden = !sim.power;
+  if (sim.power) {
+    $('powerName').textContent = { umbrella: 'Big Umbrella · glide', cart: 'Cart ride · smash', magnet: 'Coupon magnet', suit: 'Agent suit · ×2, uncatchable', plane: 'Paper airplane' }[sim.power];
+    $('powerFill').style.width = `${(sim.powerT / sim.powerMax) * 100}%`;
+  }
   const warned = world.warnedLanes();
   $('laneWarn').querySelectorAll('i').forEach((el2, i) => el2.classList.toggle('on', warned.includes(i - 1)));
 }
@@ -482,6 +488,9 @@ function feedback(events: GameEvent[]) {
         break;
       case 'chaserGone':
         callout('Shook it off!', 'small');
+        break;
+      case 'power':
+        sfx.special();
         break;
       case 'jump':
         sfx.jump();

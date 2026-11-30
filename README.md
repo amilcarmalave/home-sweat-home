@@ -11,19 +11,18 @@ npm run deploy   # publish to GitHub Pages (gh-pages branch)
 
 ## The runner
 
-Open **game.html** (from the dev server, or the Pages site), pick a runner, then either:
+Open **game.html** (from the dev server, or the Pages site), pick a runner, then:
 
-- **20-minute session**: warm-up, Residential Street, the Living Room (shrunk by a saucer's beam), Downtown (out through the pet door), the Kitchen, and the Home Stretch at dusk with the Bills, then a cool-down walk. Each place ends in a mini boss.
-- **Quick run** (~6 min): the street and the living room.
+- **Endless run** (main mode): streets and shrunk-down rooms rotate forever (Residential Street → beamed into the Living Room → out the pet door to Downtown → the Kitchen → …), a boss every third place, and it keeps getting harder. Getting caught ends the run; you can pay 20% of your score to keep going.
+- **20-minute challenge**: a fixed workout (warm-up, five places, five bosses, victory lap) with no game over.
 
-No lives: a hit is a stumble and the chaser (the Late Fee outside, the Robo-Vac inside) closes in; stumble again while it's on you and you're caught, which costs points and your combo, and you keep running. Routes run at three heights: van and bus roofs, carports, hedges, fence grinds; book stacks, the footstool, the armrest, the cable tightrope.
+How it plays: things come at you down the lanes (oncoming traffic, runaway carts, drones; toy cars and oranges indoors), each announced by headlights, a horn, lane chevrons and a big ! on screen. The high road is real: traffic jams and truck convoys to run along, carport and garage rows, trampolines, fence grinds, book stairs and a toy train indoors. A hit is a stumble and the chaser (the Late Fee outside, the Robo-Vac inside) closes in; stumble again while it's on you and you're caught. Power-ups: Big Umbrella (glide), cart ride (smash low stuff), coupon magnet, agent suit (×2 and uncatchable), paper airplane (indoors). Bosses each have one move: stomp the Salesman's clipboard, climb the books to land on the Smart TV, ride the Jumbotron's truck and pull its plug, slam the Fridge's door from beside it, out-run the Bills and slide through their envelope piles.
 
-- **Keyboard:** ← → / A D lanes · ↑ W Space jump · ↓ S crouch (hold to stay low) · Shift boost · hold R to "run in place" · P / Esc pause
-- **Phone:** swipe ← → lanes · swipe ↑ jump · swipe ↓ crouch (keep the finger down to stay low) · tap boost
-- Arms up (the camera's boost action; Shift / tap for now) declines the Cold Brew evangelist and hits Skip Intro on the Smart TV. Jump on roofs, phone zombies and the salesman's clipboard. M mutes the music.
-- `` ` `` or the DEV button toggles the dev overlay (game state + incoming actions). `?session=full&stage=2` starts the full session at its third place.
+- **Keyboard:** ← → / A D lanes · ↑ W Space jump · ↓ S crouch (hold to stay low) · Shift boost / arms up · hold R to "run in place" · P / Esc pause · M music
+- **Phone:** swipe ← → lanes · swipe ↑ jump · swipe ↓ crouch (keep the finger down to stay low) · tap boost / arms up
+- `` ` `` or the DEV button toggles the dev overlay. `?session=full&stage=2` starts the challenge at its third place; `?session=quick` is the old 6-minute run.
 
-Stages are hand-made sections on the music's beat grid (`src/game/content.ts`), each ending in a mini boss (`src/game/boss.ts`). The music is generated in the browser and clocked by distance (`src/game/music.ts`), so obstacles land on the beat at any running pace.
+Stages are hand-made sections on the music's beat grid (`src/game/content.ts`, `session.ts`); the endless dealer (`src/game/dealer.ts`) rates each section by what's in it and deals them along a rising difficulty. Bosses live in `src/game/boss.ts`. The music is generated in the browser and clocked by distance (`src/game/music.ts`), so obstacles land on the beat at any running pace.
 
 Every input is an adapter that sends the same game actions (`src/input/actions.ts`): keyboard, touch, and `ControllerActionSource`, which is where the camera tracker plugs in. `npx vite --mode http --port 5180` serves plain HTTP for desktop-only testing.
 

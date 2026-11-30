@@ -5,6 +5,7 @@ import { BillsBoss, FridgeBoss, JumboBoss, SalesmanBoss, TvBoss } from './boss';
 import type { PlacedCoin, PlacedObstacle, Track } from './content';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
+import { makePowerGear, makePowerPickup } from './props';
 import { box, makeBillsBoss, makeCar, makeDog, makeFridgeBoss, makeGolfCart, makeLateFee, makeObstacle, makePerson, makePetDoor, makeRoboVac, makeSpecial, makeTvOnStand, std, TvScreen } from './props';
 import { transitionBetween } from './session';
 import { TUNE, type RunnerSim } from './sim';
@@ -805,6 +806,8 @@ export class World {
   private boostGlow: THREE.Mesh;
   private portrait = false;
   private kick = 0;
+  private gear: THREE.Object3D | null = null;
+  private gearKind: string | null = null;
   private chevrons: THREE.Mesh[][] = [];
   private warnUntil = new Map<number, number>();
   private camDip = 0;
@@ -1123,6 +1126,13 @@ export class World {
       obj.position.set(c.lane * LW, 0.7 + c.y, -c.z);
       this.addLive(c.id, obj, 'coin', c);
     }
+    for (const p of sim.track.powers) {
+      if (p.z > d + VIEW_AHEAD) break;
+      if (p.z < d - 3 || p.taken || this.live.has(p.id)) continue;
+      const obj = makePowerPickup(p.kind);
+      obj.position.set(p.lane * LW, 0.7 + p.y, -p.z);
+      this.addLive(p.id, obj, 'special', p);
+    }
     for (const c of sim.track.specials) {
       if (c.z > d + VIEW_AHEAD) break;
       if (c.z < d - 3 || c.taken || this.live.has(c.id)) continue;
@@ -1414,6 +1424,14 @@ export class World {
       if (sim.grinding && Math.random() < 0.7) this.sparkles.burst(new THREE.Vector3(sim.x, sim.y + 0.05, -d + 0.2), 2, '#ffb347', 2.5);
     }
     r.visible = !(sim.invulnT > 0 && Math.floor(this.time * 16) % 3 === 0);
+    // The active power-up, worn or ridden.
+    if (this.gearKind !== sim.power) {
+      if (this.gear) r.remove(this.gear);
+      this.gear = sim.power ? makePowerGear(sim.power) : null;
+      this.gearKind = sim.power;
+      if (this.gear) r.add(this.gear);
+    }
+    if (this.gear && sim.power === 'umbrella') this.gear.rotation.y = this.time * 2;
     (this.boostGlow.material as THREE.MeshBasicMaterial).opacity = sim.boosting ? 0.1 + 0.05 * Math.sin(this.time * 18) : 0;
     this.boostGlow.position.y = sim.crouching ? 0.5 : 0.95;
 

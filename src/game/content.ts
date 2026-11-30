@@ -165,6 +165,18 @@ export function kindOf(id: KindId): ObstacleKind {
 
 export type SpecialKind = 'parcel' | 'sock';
 
+/** Power-ups of our own: umbrella glide, cart ride, coupon magnet, agent suit, paper airplane. */
+export type PowerKind = 'umbrella' | 'cart' | 'magnet' | 'suit' | 'plane';
+
+export interface PlacedPower {
+  id: number;
+  lane: Lane;
+  z: number;
+  y: number;
+  taken: boolean;
+  kind: PowerKind;
+}
+
 export interface SectionBuilder {
   /** Place an obstacle at a beat (its near edge reaches you on that beat). `y` raises it onto a platform. */
   ob(kind: KindId, lane: Lane, beat: number, opts?: { from?: Lane; len?: number; y?: number }): void;
@@ -192,6 +204,8 @@ export interface SectionBuilder {
   arcOver(lane: Lane, beat: number, y?: number): void;
   /** A rare collectible. */
   special(lane: Lane, beat: number, y?: number): void;
+  /** A power-up. */
+  power(lane: Lane, beat: number, kind: PowerKind, y?: number): void;
   /** Visual-only route marking (the sidewalk along the road). */
   zone(lane: Lane, fromBeat: number, toBeat: number, kind: 'sidewalk'): void;
 }
@@ -258,6 +272,7 @@ export function mirrored(sec: Section, id = `${sec.id}~m`): Section {
         coins: (lane, beat, count, opts) => s.coins(flip(lane), beat, count, opts),
         arcOver: (lane, beat, y) => s.arcOver(flip(lane), beat, y),
         special: (lane, beat, y) => s.special(flip(lane), beat, y),
+        power: (lane, beat, kind, y) => s.power(flip(lane), beat, kind, y),
         zone: (lane, a, b, kind) => s.zone(flip(lane), a, b, kind),
       }),
   };
@@ -907,6 +922,7 @@ export interface Track {
   moverCoins: PlacedCoin[];
   coins: PlacedCoin[];
   specials: PlacedSpecial[];
+  powers: PlacedPower[];
   zones: Zone[];
   sections: SectionMark[];
   /** Where the boss arena starts and ends, m. */
@@ -951,6 +967,7 @@ export function buildTrack(stage: StageDef): Track {
   const moverCoins: PlacedCoin[] = [];
   const coins: PlacedCoin[] = [];
   const specials: PlacedSpecial[] = [];
+  const powers: PlacedPower[] = [];
   const zones: Zone[] = [];
   const sections: SectionMark[] = [];
   let base = stage.runway;
@@ -1034,6 +1051,7 @@ export function buildTrack(stage: StageDef): Track {
         }
       },
       special: (lane, beat, y = 0.4) => specials.push({ id: nextId++, lane, z: at(beat), y, taken: false, kind: stage.specialKind }),
+      power: (lane, beat, kind, y = 0.5) => powers.push({ id: nextId++, lane, z: at(beat), y, taken: false, kind }),
       zone: (lane, fromBeat, toBeat, kind) => zones.push({ lane, from: at(fromBeat), to: at(toBeat), kind }),
     });
     base += sec.beats * bl;
@@ -1044,5 +1062,6 @@ export function buildTrack(stage: StageDef): Track {
   moverCoins.sort((a, b) => a.meet! - b.meet!);
   coins.sort((a, b) => a.z - b.z);
   specials.sort((a, b) => a.z - b.z);
-  return { stage, beatLen: bl, obstacles, movers, moverCoins, coins, specials, zones, sections, bossStart, bossEnd, length };
+  powers.sort((a, b) => a.z - b.z);
+  return { stage, beatLen: bl, obstacles, movers, moverCoins, coins, specials, powers, zones, sections, bossStart, bossEnd, length };
 }

@@ -949,6 +949,69 @@ export function makeObstacle(kind: KindId, len: number): THREE.Object3D {
   return g;
 }
 
+// ---------- power-ups ----------
+
+/** A floating pickup for a power-up (spins, with a halo). */
+export function makePowerPickup(kind: import('./content').PowerKind): THREE.Object3D {
+  const g = new THREE.Group();
+  g.add(makePowerGear(kind, true));
+  const halo = new THREE.Mesh(
+    new THREE.RingGeometry(0.6, 0.78, 32),
+    new THREE.MeshBasicMaterial({ color: '#9ff0ff', transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+  );
+  halo.userData.halo = true;
+  g.add(halo);
+  return g;
+}
+
+/** The power-up's own object: worn by the runner, or (small) as a pickup. */
+export function makePowerGear(kind: import('./content').PowerKind, pickup = false): THREE.Object3D {
+  const g = new THREE.Group();
+  const sc = pickup ? 0.45 : 1;
+  if (kind === 'umbrella') {
+    const canopy = new THREE.Mesh(new THREE.ConeGeometry(1.1, 0.5, 12, 1, true), std('#e8664f', 0.6, { side: THREE.DoubleSide }));
+    canopy.position.y = pickup ? 0.3 : 2.75;
+    const stick = box(0.04, 1.0, 0.04, std('#222'), 0, pickup ? -0.2 : 2.25, 0, false);
+    g.add(canopy, stick);
+  } else if (kind === 'cart') {
+    const wire = std('#c9ced3', 0.3, { metalness: 0.9 });
+    g.add(box(1.1, 0.05, 1.3, wire, 0, 0.45, 0), box(1.1, 0.5, 0.05, wire, 0, 0.7, 0.65), box(1.1, 0.5, 0.05, wire, 0, 0.7, -0.65));
+    for (const x of [-0.55, 0.55]) g.add(box(0.05, 0.5, 1.3, wire, x, 0.7, 0));
+    g.add(box(1.2, 0.08, 0.08, std('#c0392b', 0.5), 0, 1.15, 0.75));
+    for (const x of [-0.45, 0.45]) for (const z of [-0.5, 0.5]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.06, 10), std('#111', 0.8));
+      w.rotation.z = Math.PI / 2;
+      w.position.set(x, 0.11, z);
+      g.add(w);
+    }
+  } else if (kind === 'magnet') {
+    const red = std('#d0312d', 0.4);
+    const arc = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.12, 10, 20, Math.PI), red);
+    arc.position.y = pickup ? 0.1 : 2.3;
+    g.add(arc);
+    for (const x of [-0.35, 0.35]) g.add(box(0.24, 0.25, 0.24, std('#ddd', 0.3, { metalness: 0.8 }), x, (pickup ? 0.1 : 2.3) - 0.12, 0, false));
+  } else if (kind === 'suit') {
+    const black = std('#111', 0.5);
+    g.add(box(0.7, 0.8, 0.3, black, 0, pickup ? 0 : 1.3, 0), box(0.1, 0.5, 0.02, std('#fff', 0.6), 0, pickup ? 0.05 : 1.35, 0.16, false));
+    if (pickup) g.add(box(0.6, 0.12, 0.24, std('#111', 0.2, { metalness: 0.5 }), 0, 0.55, 0.1, false));
+  } else {
+    // Paper airplane.
+    const paper = std('#fafafa', 0.8, { side: THREE.DoubleSide });
+    const wing = new THREE.Shape();
+    wing.moveTo(0, -1.2);
+    wing.lineTo(1.0, 0.6);
+    wing.lineTo(0, 0.3);
+    wing.lineTo(-1.0, 0.6);
+    wing.closePath();
+    const w = new THREE.Mesh(new THREE.ShapeGeometry(wing), paper);
+    w.rotation.x = -Math.PI / 2;
+    w.position.y = pickup ? 0 : -0.05;
+    g.add(w);
+  }
+  g.scale.setScalar(sc);
+  return g;
+}
+
 // ---------- rare collectibles ----------
 
 export function makeSpecial(kind: SpecialKind): THREE.Object3D {
