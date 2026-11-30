@@ -9,6 +9,16 @@ npm test         # unit tests
 npm run deploy   # publish to GitHub Pages (gh-pages branch)
 ```
 
+## The runner (first build)
+
+Open **game.html** (from the dev server, or the Pages site) and pick a runner. Residential Street at full size, then a saucer beams you into a Living Room at 1/30 scale.
+
+- **Keyboard:** ← → / A D lanes · ↑ W Space jump · ↓ S crouch (hold to stay low) · Shift boost · hold R to "run in place" · P / Esc pause
+- **Phone:** swipe ← → lanes · swipe ↑ jump · swipe ↓ crouch (keep the finger down to stay low) · tap boost
+- `` ` `` or the DEV button toggles the dev overlay (game state + incoming actions). `?seed=123` fixes the track.
+
+Every input is an adapter that sends the same game actions (`src/input/actions.ts`): keyboard, touch, and `ControllerActionSource`, which is where the camera tracker plugs in. `npx vite --mode http --port 5180` serves plain HTTP for desktop-only testing.
+
 ## Playing with your phone as the camera
 
 1. On the laptop open **display.html**: the Pages site, or the dev server's `https://<laptop-ip>:5173/display.html` (Vite prints it as "Network").

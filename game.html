@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#0b0d12" />
+    <title>Home Sweat Home — Run</title>
+    <link rel="stylesheet" href="./src/game/style.css" />
+  </head>
+  <body>
+    <div id="play"><canvas id="gl"></canvas></div>
+
+    <div id="hud" hidden>
+      <div class="progress"><i id="prog"></i></div>
+      <div class="chip tl"><span id="stageName">RESIDENTIAL</span><span class="y" id="stageNum">1/2</span></div>
+      <div class="chip sz out" id="sizeChip">FULL SIZE</div>
+      <div class="hearts" id="hearts"></div>
+      <div class="chip tr">
+        <span class="score" id="score">0</span>
+        <span class="mult" id="mult">×1</span>
+      </div>
+      <div class="combo" id="combo"></div>
+      <button class="pause-btn" id="pauseBtn" aria-label="Pause">❚❚</button>
+      <div class="boost" id="boost">
+        <div class="bar"><i id="boostFill"></i></div>
+        <span>BOOST<em id="boostHint">SHIFT · TAP</em></span>
+      </div>
+      <div id="callouts"></div>
+      <div class="countdown" id="countdown"></div>
+    </div>
+
+    <div class="flash" id="hitFlash"></div>
+    <div class="flash white" id="beamFlash"></div>
+
+    <section class="screen" id="startScreen">
+      <div class="card">
+        <p class="eyebrow">Home Sweat Home · first build</p>
+        <h1>Out the door,<br />into the beam.</h1>
+        <p class="lede">Residential Street at full size, then a saucer shrinks you into a Living Room at 1/30 scale. Dodge, jump, crouch, grab coins, fill the boost.</p>
+        <div class="pick" role="radiogroup" aria-label="Runner">
+          <button class="who" data-look="man" aria-pressed="true"><i style="background: #2f6fb0"></i>Runner 1<small>blue tee</small></button>
+          <button class="who" data-look="woman" aria-pressed="false"><i style="background: #e8664f"></i>Runner 2<small>coral tank</small></button>
+        </div>
+        <button class="go" id="startBtn">Start run</button>
+        <div class="controls">
+          <div><b>Keyboard</b> ← → / A D lanes · ↑ W Space jump · ↓ S crouch · Shift boost · hold R run in place · P / Esc pause</div>
+          <div><b>Phone</b> swipe ← → lanes · swipe ↑ jump · swipe ↓ crouch (hold to keep low) · tap boost</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="screen" id="pauseScreen" hidden>
+      <div class="card small">
+        <h2>Paused</h2>
+        <button class="go" id="resumeBtn">Resume</button>
+        <button class="ghost" id="restartBtn">Restart from the street</button>
+        <p class="hint">P / Esc / Enter to resume</p>
+      </div>
+    </section>
+
+    <section class="screen" id="failScreen" hidden>
+      <div class="card small">
+        <p class="eyebrow">Out of hearts</p>
+        <h2 id="failTitle">Flattened by the porch traffic</h2>
+        <p class="lede" id="failText">Three hits. The stage starts over; your score from earlier stages stays.</p>
+        <button class="go" id="retryBtn">Retry stage</button>
+      </div>
+    </section>
+
+    <section class="screen" id="finishScreen" hidden>
+      <div class="card small">
+        <p class="eyebrow">Smart TV ahead: boss coming in a later build</p>
+        <h2>You made it across the rug</h2>
+        <dl class="stats">
+          <div><dt>Score</dt><dd id="finScore">0</dd></div>
+          <div><dt>Best</dt><dd id="finBest">0</dd></div>
+          <div><dt>Coins &amp; caps</dt><dd id="finCoins">0</dd></div>
+          <div><dt>Best combo</dt><dd id="finCombo">0</dd></div>
+        </dl>
+        <button class="go" id="againBtn">Run again</button>
+      </div>
+    </section>
+
+    <div class="stagecard" id="stageCard" hidden><span id="stageCardKicker">Outdoors · full size</span><b id="stageCardName">Residential Street</b></div>
+
+    <pre id="dev" hidden></pre>
+    <button id="devBtn" aria-label="Toggle dev overlay">DEV</button>
+
+    <script type="module" src="./src/game/main.ts"></script>
+  </body>
+</html>
