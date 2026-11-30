@@ -5,6 +5,7 @@ import { TouchActions } from '../input/touchActions';
 import type { RunnerLook } from './art';
 import type { Prompt } from './boss';
 import { Music } from './music';
+import { dealPlace } from './dealer';
 import { SESSIONS, type SessionDef } from './session';
 import { RunnerSim, TUNE, type GameEvent, type WordTone } from './sim';
 import { sfx } from './sfx';
@@ -24,7 +25,11 @@ const hub = new ActionHub().add(new KeyboardActions(window)).add(new TouchAction
 //   hub.add(new ControllerActionSource(new PoseActionDetector(...), 'camera'));
 
 // ---------- state ----------
-type Screen = 'start' | 'play' | 'paused' | 'finished';
+type Screen = 'start' | 'play' | 'paused' | 'over' | 'finished';
+type Mode = 'endless' | SessionDef['id'];
+const makeSim = (m: Mode, start = 0) =>
+  m === 'endless' ? new RunnerSim({ director: (n) => dealPlace(n, runSeed), startStage: start }) : new RunnerSim({ stages: SESSIONS[m].stages, startStage: start });
+let runSeed = (Math.random() * 1e6) | 0;
 let screen: Screen = 'start';
 let look: RunnerLook = 'man';
 try {
@@ -33,8 +38,9 @@ try {
   /* private mode */
 }
 const startStage = Number(params.get('stage')) || 0;
-let session: SessionDef = SESSIONS[params.get('session') === 'full' ? 'full' : 'quick'];
-let sim = new RunnerSim({ stages: session.stages, startStage });
+const pm = params.get('session');
+let mode: Mode = pm === 'full' || pm === 'quick' ? pm : 'endless';
+let sim = makeSim(mode, startStage);
 const world = new World(canvas, look);
 const music = new Music();
 let devOn = import.meta.env.DEV || params.has('dev');
@@ -86,6 +92,7 @@ function show(next: Screen) {
   $('startScreen').hidden = next !== 'start';
   $('pauseScreen').hidden = next !== 'paused';
   $('finishScreen').hidden = next !== 'finished';
+  $('overScreen').hidden = next !== 'over';
   hud.hidden = next === 'start';
   music.setPaused(next === 'paused' || next === 'start');
 }
@@ -103,11 +110,12 @@ function pickLook(l: RunnerLook) {
 document.querySelectorAll<HTMLButtonElement>('.who').forEach((b) => b.addEventListener('click', () => pickLook(b.dataset.look as RunnerLook)));
 pickLook(look);
 
-function startRun(id: SessionDef['id'] = session.id) {
+function startRun(m: Mode = mode) {
   sfx.unlock();
   music.unlock();
-  session = SESSIONS[id];
-  sim = new RunnerSim({ stages: session.stages, startStage });
+  mode = m;
+  runSeed = (Math.random() * 1e6) | 0;
+  sim = makeSim(m, startStage);
   world.resetStage();
   show('play');
   stageCard();
@@ -124,7 +132,13 @@ function resume() {
   show('play');
 }
 
-$('startBtn').addEventListener('click', () => startRun('quick'));
+$('startBtn').addEventListener('click', () => startRun('endless'));
+$('keepBtn').addEventListener('click', () => {
+  sim.keepGoing();
+  hub.poll(performance.now());
+  show('play');
+});
+$('endBtn').addEventListener('click', () => finishRun(Math.round(sim.score)));
 $('fullBtn').addEventListener('click', () => startRun('full'));
 $('againBtn').addEventListener('click', () => startRun());
 $('resumeBtn').addEventListener('click', resume);
@@ -140,7 +154,7 @@ window.addEventListener('keydown', (e) => {
     if (screen === 'play') pause();
     else if (screen === 'paused') resume();
   } else if (e.code === 'Enter') {
-    if (screen === 'start') startRun('full');
+    if (screen === 'start') startRun('endless');
     else if (screen === 'finished') startRun();
     else if (screen === 'paused') resume();
   } else if (e.code === 'Backquote') {
@@ -308,7 +322,7 @@ function renderHud() {
   const s = sim.stage;
   el.prog.style.width = `${(sim.progress * 100).toFixed(1)}%`;
   el.stageName.textContent = s.name.toUpperCase();
-  el.stageNum.textContent = `${sim.stageIndex + 1}/${sim.stages.length}`;
+  el.stageNum.textContent = sim.endless ? `#${sim.stageIndex + 1}` : `${sim.stageIndex + 1}/${sim.stages.length}`;
   el.sizeChip.textContent = s.sizeLabel;
   el.sizeChip.className = `chip sz ${s.setting === 'outdoor' ? 'out' : 'in'}`;
   const chasing = sim.chase > 0 || sim.caughtT > 0;
@@ -509,33 +523,47 @@ function feedback(events: GameEvent[]) {
           }, 200);
         }
         break;
-      case 'finish': {
-        const b = Math.max(best(), e.score);
-        try {
-          localStorage.setItem('hsh.best', String(b));
-        } catch {
-          /* private mode */
-        }
+      case 'runOver':
         window.setTimeout(() => {
-          $('finScore').textContent = e.score.toLocaleString();
-          $('finBest').textContent = b.toLocaleString();
-          $('finCoins').textContent = String(sim.coins);
-          $('finCombo').textContent = String(sim.bestCombo);
-          $('finClose').textContent = String(sim.closeCalls);
-          $('finBosses').textContent = `${sim.bossesBeaten}/2`;
-          $('finCaught').textContent = String(sim.timesCaught);
-          const mins = Math.floor(sim.runTime / 60);
-          $('finTime').textContent = `${mins}:${String(Math.floor(sim.runTime % 60)).padStart(2, '0')}`;
-          $('finDist').textContent = sim.distance >= 1000 ? `${(sim.distance / 1000).toFixed(2)} km` : `${Math.round(sim.distance)} m`;
-          $('finKicker').textContent = session.id === 'full' ? '20-minute session complete' : 'Quick run complete';
-          $('finTitle').textContent = session.id === 'full' ? 'Home, sweat, home.' : 'You made it across the rug';
-          $('finBosses').textContent = `${sim.bossesBeaten}/${sim.stages.length}`;
-          show('finished');
-        }, 1400);
+          $('overTitle').textContent = `${sim.chaserName} got you`;
+          $('overScore').textContent = Math.round(sim.score).toLocaleString();
+          $('overDist').textContent = sim.distance >= 1000 ? `${(sim.distance / 1000).toFixed(2)} km` : `${Math.round(sim.distance)} m`;
+          $('keepCost').textContent = `costs ${sim.keepGoingCost.toLocaleString()} points`;
+          show('over');
+        }, 300);
         break;
-      }
+      case 'finish':
+        finishRun(e.score);
+        break;
     }
   }
+}
+
+function finishRun(score: number) {
+  const key = `hsh.best.${mode}`;
+  let prev = 0;
+  try {
+    prev = Number(localStorage.getItem(key) ?? 0);
+    localStorage.setItem(key, String(Math.max(prev, score)));
+  } catch {
+    /* private mode */
+  }
+  const b = Math.max(prev, score);
+  window.setTimeout(() => {
+    $('finScore').textContent = score.toLocaleString();
+    $('finBest').textContent = b.toLocaleString();
+    $('finCoins').textContent = String(sim.coins);
+    $('finCombo').textContent = String(sim.bestCombo);
+    $('finClose').textContent = String(sim.closeCalls);
+    $('finCaught').textContent = String(sim.timesCaught);
+    const mins = Math.floor(sim.runTime / 60);
+    $('finTime').textContent = `${mins}:${String(Math.floor(sim.runTime % 60)).padStart(2, '0')}`;
+    $('finDist').textContent = sim.distance >= 1000 ? `${(sim.distance / 1000).toFixed(2)} km` : `${Math.round(sim.distance)} m`;
+    $('finKicker').textContent = mode === 'full' ? '20-minute challenge complete' : mode === 'endless' ? `Endless run · ${sim.stageIndex + 1} places` : 'Quick run complete';
+    $('finTitle').textContent = mode === 'full' ? 'Home, sweat, home.' : mode === 'endless' ? 'Run over' : 'You made it across the rug';
+    $('finBosses').textContent = `${sim.bossesBeaten}`;
+    show('finished');
+  }, mode === 'endless' ? 0 : 1400);
 }
 
 // ---------- loop ----------
@@ -556,7 +584,7 @@ function frame(now: number) {
 function advance(dt: number, now: number) {
   lastFrame = hub.poll(now);
   noteInput(lastFrame);
-  const running = screen === 'play' || screen === 'finished';
+  const running = screen === 'play' || screen === 'finished' || screen === 'over';
   let simDt = dt;
   if (slow.left > 0) {
     slow.left -= dt;

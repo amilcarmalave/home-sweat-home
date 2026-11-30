@@ -96,7 +96,7 @@ const COOL_DOWN: Section[] = [
 
 // ---------------------------------------------------------------- Downtown
 
-const DOWNTOWN: Section[] = [
+export const DOWNTOWN: Section[] = [
   {
     id: 'dt-intro',
     beats: 12,
@@ -231,7 +231,7 @@ const DOWNTOWN: Section[] = [
 
 // ---------------------------------------------------------------- Kitchen
 
-const KITCHEN: Section[] = [
+export const KITCHEN: Section[] = [
   {
     id: 'k-intro',
     beats: 12,

@@ -46,7 +46,7 @@ export const TUNE = {
   specialPoints: 500,
 } as const;
 
-export type Phase = 'countdown' | 'running' | 'beam' | 'finished';
+export type Phase = 'countdown' | 'running' | 'beam' | 'over' | 'finished';
 
 export type WordTone = 'good' | 'great' | 'bad' | 'boss';
 
@@ -64,6 +64,7 @@ export type GameEvent =
   | { type: 'hit'; label: string; chaser: string }
   | { type: 'caught'; penalty: number; chaser: string }
   | { type: 'released' }
+  | { type: 'runOver'; score: number }
   | { type: 'grindStart' }
   | { type: 'incoming'; lane: Lane; kind: string; id: number }
   | { type: 'chaserGone' }
@@ -83,6 +84,8 @@ export type GameEvent =
 export interface SimOptions {
   stages?: StageDef[];
   startStage?: number;
+  /** Endless mode: deals the n-th place on demand, forever. */
+  director?: (n: number) => StageDef;
 }
 
 type Obs = PlacedObstacle & { contactT?: number; close?: boolean };
@@ -165,8 +168,16 @@ export class RunnerSim {
   /** Recent actions for the dev overlay. */
   readonly actionLog: GameActionEvent[] = [];
 
+  readonly director?: (n: number) => StageDef;
+
+  /** Endless: getting caught ends the run (you may keep going, for a price). */
+  get endless(): boolean {
+    return !!this.director;
+  }
+
   constructor(opts: SimOptions = {}) {
-    this.stages = opts.stages ?? STAGES;
+    this.director = opts.director;
+    this.stages = opts.director ? [] : opts.stages ?? STAGES;
     this.loadStage(opts.startStage ?? 0);
     this.phase = 'countdown';
   }
@@ -228,6 +239,8 @@ export class RunnerSim {
   }
 
   private loadStage(i: number) {
+    // Endless: deal places as needed, always one ahead (the scenery wants to know what's next).
+    if (this.director) while (this.stages.length <= i + 1) this.stages.push(this.director(this.stages.length));
     this.stageIndex = i;
     this.track = buildTrack(this.stages[i]);
     this.dyn = [];
@@ -297,6 +310,7 @@ export class RunnerSim {
         return;
       }
       case 'finished':
+      case 'over':
         this.speed *= Math.pow(0.05, dt);
         return;
       case 'running':
@@ -389,6 +403,11 @@ export class RunnerSim {
       this.d += this.speed * dt;
       if (this.caughtT <= 0) {
         this.caughtT = 0;
+        if (this.endless) {
+          this.setPhase('over');
+          this.emit({ type: 'runOver', score: Math.round(this.score) });
+          return;
+        }
         this.chase = 0;
         this.invulnT = 2;
         this.emit({ type: 'released' });
@@ -805,6 +824,22 @@ export class RunnerSim {
     }
     this.emit({ type: 'hit', label, chaser: this.chaserName });
     return true;
+  }
+
+  /** The score cost of keeping going after being caught in an endless run. */
+  get keepGoingCost(): number {
+    return Math.max(500, Math.round(this.score * 0.2));
+  }
+
+  /** Endless: pay the cost and run on from where you were caught. */
+  keepGoing() {
+    if (this.phase !== 'over') return;
+    this.score = Math.max(0, this.score - this.keepGoingCost);
+    this.chase = 0;
+    this.invulnT = 2.5;
+    this.speed = this.cruise * 0.6;
+    this.setPhase('running');
+    this.emit({ type: 'released' });
   }
 
   private caught() {

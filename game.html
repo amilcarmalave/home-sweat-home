@@ -51,12 +51,12 @@
           <button class="who" data-look="man" aria-pressed="true"><i style="background: #2f6fb0"></i>Runner 1<small>blue tee</small></button>
           <button class="who" data-look="woman" aria-pressed="false"><i style="background: #e8664f"></i>Runner 2<small>coral tank</small></button>
         </div>
-        <button class="go" id="fullBtn">20-minute session<small>warm-up · street · living room · downtown · kitchen · home · cool-down</small></button>
-        <button class="ghost" id="startBtn">Quick run · about 6 min</button>
+        <button class="go" id="startBtn">Endless run<small>streets and shrunk-down rooms, forever · it gets harder · caught = run over</small></button>
+        <button class="ghost" id="fullBtn">20-minute challenge · warm-up to victory lap, no game over</button>
         <div class="controls">
           <div><b>Keyboard</b> ← → / A D lanes · ↑ W Space jump · ↓ S crouch · Shift boost / arms up · hold R run in place · P / Esc pause · M music</div>
           <div><b>Phone</b> swipe ← → lanes · swipe ↑ jump · swipe ↓ crouch (hold to keep low) · tap boost / arms up</div>
-          <div><b>No lives</b> a hit makes you stumble and the chaser closes in; stumble again while it's on you and you're caught (it costs points and your combo), then you keep running.</div>
+          <div><b>Watch out</b> a hit makes you stumble and the chaser closes in; stumble again while it's on you and you're caught. In the endless run that's the end (or pay to keep going); in the 20-minute challenge it costs points and you run on.</div>
           <div><b>Tips</b> jump on roofs and phone zombies · decline the Cold Brew pitch with arms up · three lost parcels and three lost socks to find</div>
         </div>
       </div>
@@ -68,6 +68,19 @@
         <button class="go" id="resumeBtn">Resume</button>
         <button class="ghost" id="restartBtn">Restart from the street</button>
         <p class="hint">P / Esc / Enter to resume</p>
+      </div>
+    </section>
+
+    <section class="screen" id="overScreen" hidden>
+      <div class="card small">
+        <p class="eyebrow" id="overKicker">Caught!</p>
+        <h2 id="overTitle">The Late Fee got you</h2>
+        <dl class="stats">
+          <div><dt>Score</dt><dd id="overScore">0</dd></div>
+          <div><dt>Distance</dt><dd id="overDist">0 m</dd></div>
+        </dl>
+        <button class="go" id="keepBtn">Keep going<small id="keepCost">costs 20% of your score</small></button>
+        <button class="ghost" id="endBtn">End run</button>
       </div>
     </section>
 
