@@ -7,6 +7,7 @@
  */
 import { KINDS, LIVING, RESIDENTIAL, mirrored, rest, type PowerKind, type BossKind, type EnvKind, type Lane, type Section, type SectionBuilder, type StageDef } from './content';
 import { DOWNTOWN, KITCHEN } from './session';
+import { ALIENS_IN, ALIENS_OUT, EXPERT_IN, EXPERT_OUT } from './patterns';
 
 /** Small seeded PRNG (mulberry32). */
 export function rng(seed: number): () => number {
@@ -22,7 +23,7 @@ export function rng(seed: number): () => number {
 
 export interface Rated {
   section: Section;
-  /** 1 easy … 3 hard. */
+  /** 1 easy … 3 hard, 4 expert. */
   tier: number;
   /** Has a sustained high route (a chain or convoy of platforms). */
   platform: boolean;
@@ -60,7 +61,7 @@ export function rate(section: Section): Rated {
   };
   section.build(b);
   const perBeat = (hazards + movers * 1.6) / Math.max(1, section.beats);
-  const tier = perBeat < 0.28 ? 1 : perBeat < 0.5 ? 2 : 3;
+  const tier = section.expert ? 4 : perBeat < 0.28 ? 1 : perBeat < 0.5 ? 2 : 3;
   return { section, tier, platform: platforms >= 3, traffic: movers > 0, rest: section.id.startsWith('breather') };
 }
 
@@ -75,6 +76,9 @@ interface Place {
   seconds: number;
   own: Section[];
   shared: Section[];
+  /** The invasion and the expert tier for this kind of place. */
+  aliens: Section[];
+  expert: Section[];
   openers: string[];
   specialName: string;
   specialKind: 'parcel' | 'sock';
@@ -83,19 +87,19 @@ interface Place {
 const ROTATION: Place[] = [
   {
     env: 'residential', name: 'Residential Street', setting: 'outdoor', kicker: 'Outdoors · full size · visitors', boss: 'salesman',
-    baseSpeed: 12, seconds: 85, own: RESIDENTIAL, shared: DOWNTOWN, openers: ['out-the-door'], specialName: 'Lost parcel', specialKind: 'parcel',
+    baseSpeed: 12, seconds: 85, own: RESIDENTIAL, shared: DOWNTOWN, aliens: ALIENS_OUT, expert: EXPERT_OUT, openers: ['out-the-door'], specialName: 'Lost parcel', specialKind: 'parcel',
   },
   {
     env: 'living', name: 'Living Room', setting: 'indoor', kicker: 'Indoors · tiny · ads everywhere', boss: 'tv',
-    baseSpeed: 12.5, seconds: 60, own: LIVING, shared: KITCHEN, openers: ['floor-level'], specialName: 'Lost sock', specialKind: 'sock',
+    baseSpeed: 12.5, seconds: 60, own: LIVING, shared: KITCHEN, aliens: ALIENS_IN, expert: EXPERT_IN, openers: ['floor-level'], specialName: 'Lost sock', specialKind: 'sock',
   },
   {
     env: 'downtown', name: 'Downtown', setting: 'outdoor', kicker: 'Outdoors · full size · ads & crowds', boss: 'jumbotron',
-    baseSpeed: 13, seconds: 85, own: DOWNTOWN, shared: RESIDENTIAL, openers: ['dt-intro'], specialName: 'Lost parcel', specialKind: 'parcel',
+    baseSpeed: 13, seconds: 85, own: DOWNTOWN, shared: RESIDENTIAL, aliens: ALIENS_OUT, expert: EXPERT_OUT, openers: ['dt-intro'], specialName: 'Lost parcel', specialKind: 'parcel',
   },
   {
     env: 'kitchen', name: 'Kitchen', setting: 'indoor', kicker: 'Indoors · tiny · inflation', boss: 'fridge',
-    baseSpeed: 12.5, seconds: 60, own: KITCHEN, shared: LIVING, openers: ['k-intro'], specialName: 'Lost sock', specialKind: 'sock',
+    baseSpeed: 12.5, seconds: 60, own: KITCHEN, shared: LIVING, aliens: ALIENS_IN, expert: EXPERT_IN, openers: ['k-intro'], specialName: 'Lost sock', specialKind: 'sock',
   },
 ];
 
@@ -105,6 +109,18 @@ const rated = (s: Section) => {
   return ratedCache.get(s)!;
 };
 
+/** A one-pattern place for practising (or checking) a section by id. */
+export function patternStage(id: string): StageDef | null {
+  for (const place of ROTATION) {
+    const sec = [...place.own, ...place.aliens, ...place.expert].find((s) => s.id === id);
+    if (sec) {
+      const base = dealPlace(ROTATION.indexOf(place));
+      return { ...base, id: `practice-${id}`, sections: [rest(6, 0), sec, rest(8, 0)], boss: null, bossBeats: 0 };
+    }
+  }
+  return null;
+}
+
 /** Difficulty 0..1 for the n-th place of an endless run (maxes out around the ninth place, ~10 min). */
 export const difficultyAt = (n: number) => Math.min(1, n / 8);
 
@@ -113,9 +129,16 @@ export function dealPlace(n: number, seed = 1): StageDef {
   const place = ROTATION[n % ROTATION.length];
   const rand = rng(seed * 7919 + n * 104729);
   const diff = difficultyAt(n);
-  const target = 1 + diff * 2.2;
+  // Target tier climbs from 1 to 3.6: expert patterns start turning up past ~60 %.
+  const target = 1 + diff * 2.6;
   const beatsWanted = place.seconds * 2;
-  const pool = [...place.own.map((s) => ({ s, w: 1 })), ...place.shared.map((s) => ({ s, w: 0.35 }))].filter(
+  const pool = [
+    ...place.own.map((s) => ({ s, w: 1 })),
+    ...place.shared.map((s) => ({ s, w: 0.35 })),
+    // The invasion grows through the run.
+    ...place.aliens.map((s) => ({ s, w: 0.5 + diff * 1.2 })),
+    ...(diff >= 0.55 ? place.expert.map((s) => ({ s, w: 1.4 })) : []),
+  ].filter(
     (x) => !rated(x.s).rest && !place.openers.includes(x.s.id) && !x.s.id.endsWith('-intro') && !['out-the-door', 'floor-level'].includes(x.s.id),
   );
   const opener = place.own.find((s) => place.openers.includes(s.id)) ?? place.own[0];
@@ -157,7 +180,7 @@ export function dealPlace(n: number, seed = 1): StageDef {
       const lane = ([-1, 0, 1] as Lane[])[(rand() * 3) | 0];
       const b = Math.round(8 - diff * 4);
       const r = rest(b, lane);
-      const pool: PowerKind[] = place.setting === 'outdoor' ? ['umbrella', 'cart', 'magnet', 'suit'] : ['plane', 'umbrella', 'magnet', 'suit'];
+      const pool: PowerKind[] = place.setting === 'outdoor' ? ['umbrella', 'cart', 'magnet', 'suit', 'mallet'] : ['plane', 'umbrella', 'magnet', 'suit', 'mallet'];
       const kind = rand() < 0.55 ? pool[(rand() * pool.length) | 0] : null;
       sections.push(kind ? { ...r, id: `${r.id}-${kind}-${k}`, build: (s) => (r.build(s), s.power(-lane as Lane, b / 2, kind)) } : r);
       beats += b;

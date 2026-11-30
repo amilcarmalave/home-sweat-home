@@ -55,7 +55,11 @@ export type GameEvent =
   | { type: 'clear'; points: number }
   | { type: 'bonus'; points: number; label: string }
   | { type: 'smash'; points: number; label: string }
-  | { type: 'stomp'; points: number; label: string }
+  | { type: 'stomp'; points: number; label: string; kind?: string; quip?: string; lane?: Lane; z?: number; y?: number }
+  | { type: 'rescue'; points: number; count: number; lane: Lane; z: number }
+  | { type: 'abducted'; lane: Lane; z: number }
+  | { type: 'bonk'; hits: number }
+  | { type: 'reflect'; points: number; lane: Lane; z: number }
   | { type: 'pose'; points: number; label: string; id: number }
   | { type: 'close'; points: number; label: string }
   | { type: 'special'; points: number; name: string; count: number; total: number; lane: Lane; z: number; y: number }
@@ -135,13 +139,19 @@ export class RunnerSim {
 
   /** Pace multiplier: +2 % per minute of running, capped at +20 % (minute 10). */
   get paceMult(): number {
-    return 1 + Math.min(TUNE.paceCap, (this.runTime / 60) * TUNE.pacePerMin);
+    const min = this.runTime / 60;
+    const base = Math.min(TUNE.paceCap, min * TUNE.pacePerMin);
+    // Endless runs keep climbing after minute 10 (+1.5 %/min, to +40 % in all).
+    return 1 + (this.endless ? Math.min(0.4, base + Math.max(0, min - 10) * 0.015) : base);
   }
 
   /** The active power-up and its seconds left. */
   power: PowerKind | null = null;
   powerT = 0;
   powerMax = 0;
+  /** Aliens popped (stomped, bonked, toppled, bounced) and neighbours rescued, this run. */
+  popped = 0;
+  rescued = 0;
   /** A lane iced by the Fridge: a lane change from it slides you two lanes. */
   icedLane: Lane | null = null;
   /** How close the chaser is: 0 = gone, 1 = right behind you. */
@@ -399,6 +409,37 @@ export class RunnerSim {
       this.combo++;
       this.emit({ type: 'pose', points, label: pose.label, id: best.id });
       this.word(pose.label, 'great');
+      return;
+    }
+    if (this.power === 'umbrella') {
+      const beam = [...this.dyn, ...this.track.obstacles.filter((o) => o.z < this.d + 14)].find(
+        (o) => o.def.reflect && !o.smashed && !o.hit && Math.abs(o.x - this.x) < 1.2 && o.z + o.len > this.d - 0.5 && o.z < this.d + 12,
+      );
+      if (beam) {
+        beam.smashed = true;
+        this.popped++;
+        this.bumpCombo();
+        const points = this.award(300);
+        this.emit({ type: 'reflect', points, lane: beam.lane, z: beam.z });
+        this.word('BOUNCED IT BACK!', 'great');
+        return;
+      }
+    }
+    if (this.power === 'mallet') {
+      // Bonk everything in your lane within reach.
+      let hits = 0;
+      for (const o of [...this.dyn, ...this.track.obstacles.filter((x) => x.z < this.d + 6)]) {
+        if (o.smashed || o.hit || o.def.ride || o.def.ramp || o.def.roof || o.def.rescue || o.def.vehicle) continue;
+        if (Math.abs(o.x - this.x) > 1.2 || o.z + o.len < this.d - 0.5 || o.z > this.d + 5) continue;
+        if (o.base > this.y + 1.8 || o.base + (o.def.top ?? 2) < this.y - 0.5) continue;
+        o.smashed = true;
+        hits++;
+        if (o.def.alien) this.popped++;
+        this.bumpCombo();
+        const points = this.award(o.def.alien ? 200 : 60);
+        this.emit({ type: 'stomp', points, label: o.def.alien ? 'BONK!' : 'WHACK', kind: o.kind, quip: o.def.quips?.[(o.id * 7) % o.def.quips.length], lane: o.lane, z: o.z, y: o.base + 1 });
+      }
+      this.emit({ type: 'bonk', hits });
       return;
     }
     if (this.boost >= 1 && !this.boosting) {
@@ -688,6 +729,10 @@ export class RunnerSim {
       // Passed it?
       if (!o.cleared && prevD - TUNE.halfDepth < end && this.d - TUNE.halfDepth >= end) {
         o.cleared = true;
+        if (o.def.rescue) {
+          this.emit({ type: 'abducted', lane: o.lane, z: o.z });
+          return;
+        }
         if (o.near) {
           this.bumpCombo();
           const points = this.award(25);
@@ -728,6 +773,16 @@ export class RunnerSim {
       }
       // Only things at your own height can hit you (an AC unit on a bus roof can't hit you on the street).
       if (this.y + h < base + 0.1) return;
+      // Run through the beam: you pull the neighbour out.
+      if (d.rescue) {
+        o.smashed = true;
+        this.rescued++;
+        this.bumpCombo();
+        const points = this.award(250);
+        this.emit({ type: 'rescue', points, count: this.rescued, lane: o.lane, z: o.z });
+        this.word('NEIGHBOUR SAVED!', 'great');
+        return;
+      }
       let hit = false;
       if (d.type === 'low') {
         const topA = base + (d.top ?? 0);
@@ -747,8 +802,9 @@ export class RunnerSim {
           o.smashed = true;
           this.bounce();
           this.bumpCombo();
+          if (d.alien) this.popped++;
           const points = this.award(d.stomp.points);
-          this.emit({ type: 'stomp', points, label: d.stomp.label });
+          this.emit({ type: 'stomp', points, label: d.stomp.label, kind: o.kind, quip: d.quips?.[(o.id * 7) % d.quips.length], lane: o.lane, z: o.z, y: o.base + top });
           this.word(d.stomp.label, 'great');
           return;
         }
@@ -768,6 +824,15 @@ export class RunnerSim {
         o.ridden = true;
         if (d.bonus) this.emit({ type: 'bonus', points: this.award(d.bonus), label: d.bonusLabel ?? 'BONUS' });
       }
+      if (!hit && d.topple && this.crouching && !o.smashed) {
+        o.smashed = true;
+        if (d.alien) this.popped++;
+        this.bumpCombo();
+        const points = this.award(d.topple);
+        this.emit({ type: 'stomp', points, label: 'TOPPLED!', kind: o.kind, quip: d.quips?.[(o.id * 7) % (d.quips?.length ?? 1)], lane: o.lane, z: o.z, y: 1 });
+        this.word('TOPPLED!', 'great');
+        return;
+      }
       if (!hit) {
         if (!o.near) {
           o.near = true;
@@ -779,6 +844,7 @@ export class RunnerSim {
       }
       if (this.boosting || (this.power === 'cart' && d.type === 'low' && !d.ride)) {
         o.smashed = true;
+        if (d.alien) this.popped++;
         const points = this.award(50);
         this.emit({ type: 'smash', points, label: this.boosting ? 'SMASH' : 'CART CRASH' });
       } else if (this.invulnT <= 0) {
@@ -803,9 +869,9 @@ export class RunnerSim {
       p.taken = true;
       if (this.power) this.emit({ type: 'powerEnd', kind: this.power });
       this.power = p.kind;
-      this.powerT = this.powerMax = { umbrella: 9, cart: 7, magnet: 10, suit: 10, plane: 6 }[p.kind];
+      this.powerT = this.powerMax = { umbrella: 10, cart: 7, magnet: 10, suit: 10, plane: 6, mallet: 12 }[p.kind];
       this.emit({ type: 'power', kind: p.kind, seconds: this.powerT });
-      this.word({ umbrella: 'BIG UMBRELLA!', cart: 'CART RIDE!', magnet: 'COUPON MAGNET!', suit: 'AGENT SUIT!', plane: 'PAPER AIRPLANE!' }[p.kind], 'great');
+      this.word({ umbrella: 'BIG UMBRELLA!', cart: 'CART RIDE!', magnet: 'COUPON MAGNET!', suit: 'AGENT SUIT!', plane: 'PAPER AIRPLANE!', mallet: 'AGENCY MALLET!' }[p.kind], 'great');
     }
     if (this.power) {
       this.powerT -= dt;

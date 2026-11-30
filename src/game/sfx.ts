@@ -39,6 +39,10 @@ export const sfx = {
     tone(f, 160, { type: 'square', gain: 0.07 });
     tone(f * 1.26, 220, { type: 'square', gain: 0.06, delay: 0.17 });
   },
+  bonk: () => {
+    tone(180, 80, { type: 'square', to: 90, gain: 0.12 });
+    tone(900, 60, { type: 'triangle', gain: 0.06, delay: 0.03 });
+  },
   land: () => tone(140, 90, { type: 'sine', to: 70, gain: 0.06 }),
   jump: () => tone(320, 140, { type: 'sine', to: 620, gain: 0.06 }),
   hit: () => {

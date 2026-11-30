@@ -5,7 +5,7 @@ import { TouchActions } from '../input/touchActions';
 import type { RunnerLook } from './art';
 import type { Prompt } from './boss';
 import { Music } from './music';
-import { dealPlace } from './dealer';
+import { dealPlace, patternStage } from './dealer';
 import { SESSIONS, type SessionDef } from './session';
 import { RunnerSim, TUNE, type GameEvent, type WordTone } from './sim';
 import { sfx } from './sfx';
@@ -27,8 +27,15 @@ const hub = new ActionHub().add(new KeyboardActions(window)).add(new TouchAction
 // ---------- state ----------
 type Screen = 'start' | 'play' | 'paused' | 'over' | 'finished';
 type Mode = 'endless' | SessionDef['id'];
-const makeSim = (m: Mode, start = 0) =>
-  m === 'endless' ? new RunnerSim({ director: (n) => dealPlace(n, runSeed), startStage: start }) : new RunnerSim({ stages: SESSIONS[m].stages, startStage: start });
+const makeSim = (m: Mode, start = 0) => {
+  // Debug / practice: ?pattern=<section id> runs just that pattern, then the next place.
+  const one = params.get('pattern');
+  if (one) {
+    const st = patternStage(one);
+    if (st) return new RunnerSim({ director: (n) => (n === 0 ? st : dealPlace(n, runSeed)) });
+  }
+  return m === 'endless' ? new RunnerSim({ director: (n) => dealPlace(n, runSeed), startStage: start }) : new RunnerSim({ stages: SESSIONS[m].stages, startStage: start });
+};
 let runSeed = (Math.random() * 1e6) | 0;
 let screen: Screen = 'start';
 let look: RunnerLook = 'man';
@@ -369,7 +376,7 @@ function renderHud() {
   const pw = $('power');
   pw.hidden = !sim.power;
   if (sim.power) {
-    $('powerName').textContent = { umbrella: 'Big Umbrella · glide', cart: 'Cart ride · smash', magnet: 'Coupon magnet', suit: 'Agent suit · ×2, uncatchable', plane: 'Paper airplane' }[sim.power];
+    $('powerName').textContent = { umbrella: 'Big Umbrella · glide', cart: 'Cart ride · smash', magnet: 'Coupon magnet', suit: 'Agent suit · ×2, uncatchable', plane: 'Paper airplane', mallet: 'Agency mallet · arms up to bonk' }[sim.power];
     $('powerFill').style.width = `${(sim.powerT / sim.powerMax) * 100}%`;
   }
   const warned = world.warnedLanes();
@@ -426,6 +433,25 @@ function feedback(events: GameEvent[]) {
         callout(`${e.label} <em>+${e.points}</em>`);
         sfx.stomp();
         world.stompBurst(sim);
+        if (e.quip) {
+          world.pop(e.lane ?? sim.lane, e.z ?? sim.d, e.y ?? 1.5);
+          window.setTimeout(() => callout(`“${e.quip}”`, 'small', -8), 250);
+        }
+        break;
+      case 'bonk':
+        world.swing();
+        if (e.hits) sfx.bonk();
+        break;
+      case 'reflect':
+        world.pop(e.lane, e.z, 4);
+        sfx.bossHit();
+        break;
+      case 'rescue':
+        sfx.special();
+        callout(`Neighbour saved <em>+${e.points}</em>`);
+        break;
+      case 'abducted':
+        callout('Taken… the Agency will be in touch', 'bad');
         break;
       case 'pose':
         callout(`<em>+${e.points}</em>`);

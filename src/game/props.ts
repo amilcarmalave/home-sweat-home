@@ -668,6 +668,30 @@ function makeExtra(kind: KindId, len: number): THREE.Object3D | null {
       g.add(box(0.3, 0.1, 0.3, std('#333'), 0, 0.3, 0.12, false));
       return g;
     }
+    case 'grabber': {
+      const a = makeGrabber();
+      a.position.z = -0.35;
+      g.add(a);
+      g.userData.alien = a;
+      return g;
+    }
+    case 'grabstack': {
+      const a = makeGrabStack();
+      a.position.z = -0.4;
+      g.add(a);
+      g.userData.alien = a;
+      return g;
+    }
+    case 'beam':
+      return makeBeam(len);
+    case 'abductee':
+      return makeAbductee();
+    case 'scout': {
+      const a = makeScout(len);
+      g.add(a);
+      g.userData.alien = a;
+      return g;
+    }
     case 'jumbotruck': {
       // A flatbed with the Jumbotron standing up on it; the world puts the boss's screen on it.
       g.add(box(2.1, 0.5, len - 2.2, std('#3a3f45', 0.5, { metalness: 0.4 }), 0, 2.65, -(len - 2.2) / 2));
@@ -994,6 +1018,23 @@ export function makePowerGear(kind: import('./content').PowerKind, pickup = fals
     const black = std('#111', 0.5);
     g.add(box(0.7, 0.8, 0.3, black, 0, pickup ? 0 : 1.3, 0), box(0.1, 0.5, 0.02, std('#fff', 0.6), 0, pickup ? 0.05 : 1.35, 0.16, false));
     if (pickup) g.add(box(0.6, 0.12, 0.24, std('#111', 0.2, { metalness: 0.5 }), 0, 0.55, 0.1, false));
+  } else if (kind === 'mallet') {
+    // A big wooden Agency mallet, held over the shoulder (the world swings it).
+    const m = new THREE.Group();
+    const handle = box(0.07, 1.1, 0.07, std('#8a5a2b', 0.7), 0, 0.55, 0);
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.6, 16), std('#c9a24a', 0.5));
+    head.rotation.z = Math.PI / 2;
+    head.position.y = 1.1;
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.08, 16), std('#222', 0.5));
+    band.rotation.z = Math.PI / 2;
+    band.position.y = 1.1;
+    m.add(handle, head, band);
+    if (!pickup) {
+      m.position.set(0.3, 1.3, 0);
+      m.rotation.x = 0.4;
+      g.userData.swing = m;
+    }
+    g.add(m);
   } else {
     // Paper airplane.
     const paper = std('#fafafa', 0.8, { side: THREE.DoubleSide });
@@ -1295,5 +1336,161 @@ export function makeBillsBoss(screen: TvScreen): THREE.Group {
     g.add(leg);
   }
   g.position.y = 0.6;
+  return g;
+}
+
+// ---------- the invasion ----------
+
+const ALIEN = {
+  skin: std('#9fb8a8', 0.45),
+  eye: std('#0a0a0c', 0.05, { metalness: 0.3 }),
+  coat: std('#8a6a44', 0.85),
+  hat: std('#3b2f25', 0.7),
+  beam: new THREE.MeshBasicMaterial({ color: '#b8f5ff', transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+  ring: new THREE.MeshBasicMaterial({ color: '#7fe6ff', transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+  hull: std('#b8c0c8', 0.25, { metalness: 0.85 }),
+};
+
+/** A Grabber's head: big, grey-green, huge black eyes. Faces +z. */
+function alienHead(scale = 1): THREE.Group {
+  const g = new THREE.Group();
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 20, 16), ALIEN.skin);
+  head.scale.set(1, 1.2, 0.95);
+  head.castShadow = true;
+  g.add(head);
+  for (const s of [-1, 1]) {
+    const e = new THREE.Mesh(new THREE.SphereGeometry(0.1, 14, 10), ALIEN.eye);
+    e.scale.set(1.1, 0.6, 0.5);
+    e.rotation.z = s * 0.5;
+    e.position.set(s * 0.12, 0.02, 0.24);
+    g.add(e);
+  }
+  for (const s of [-1, 1]) {
+    const a = box(0.025, 0.25, 0.025, ALIEN.skin, s * 0.12, 0.42, 0, false);
+    a.rotation.z = s * -0.35;
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), std('#ff5a7a', 0.3, { emissive: '#ff3a5a', emissiveIntensity: 1 }));
+    tip.position.set(s * 0.17, 0.55, 0);
+    g.add(a, tip);
+  }
+  g.scale.setScalar(scale);
+  return g;
+}
+
+/** A Grabber in a terrible human disguise: trench coat, hat, fake moustache, name tag. Faces +z. */
+export function makeGrabber(): THREE.Group {
+  const g = new THREE.Group();
+  const coat = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 1.1, 14), ALIEN.coat);
+  coat.position.y = 0.75;
+  coat.castShadow = true;
+  g.add(coat);
+  for (const s of [-1, 1]) g.add(box(0.1, 0.25, 0.12, ALIEN.skin, s * 0.14, 0.12, 0.02));
+  const head = alienHead();
+  head.position.y = 1.55;
+  g.add(head);
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.04, 18), ALIEN.hat);
+  brim.position.y = 1.82;
+  const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.2, 16), ALIEN.hat);
+  crown.position.y = 1.93;
+  const stache = box(0.22, 0.05, 0.04, std('#2a1a10', 0.8), 0, 1.44, 0.3, false);
+  const tag = once('dave', () => tex.sign(['HELLO', 'I AM DAVE'], '#ffffff', '#c0262d', 128, 96));
+  const t = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.16), std('#fff', 0.7, { map: tag }));
+  t.position.set(0.1, 1.0, 0.33);
+  g.add(brim, crown, stache, t);
+  for (const s of [-1, 1]) {
+    const arm = cap(0.06, 0.4, ALIEN.coat);
+    arm.position.set(s * 0.36, 0.95, 0.12);
+    arm.rotation.x = -1.0;
+    g.add(arm);
+  }
+  g.userData.head = head;
+  return g;
+}
+
+/** Three Grabbers stacked in one very long trench coat. Faces +z. Slide under it. */
+export function makeGrabStack(): THREE.Group {
+  const g = new THREE.Group();
+  const coat = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.5, 2.2, 16, 1, true), ALIEN.coat);
+  coat.position.y = 1.15 + 1.1 + 0.05;
+  coat.castShadow = true;
+  g.add(coat);
+  // The bottom two peek out under the coat; you slide under the gap between their legs.
+  for (const [x, y] of [[-0.25, 1.25], [0.25, 1.35]] as const) {
+    const h = alienHead(0.6);
+    h.position.set(x, y, 0.2);
+    g.add(h);
+  }
+  const top = alienHead(1.05);
+  top.position.y = 3.65;
+  g.add(top);
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.04, 18), ALIEN.hat);
+  brim.position.y = 3.98;
+  g.add(brim);
+  for (const s of [-1, 1]) g.add(box(0.08, 1.15, 0.08, ALIEN.skin, s * 0.7, 0.58, 0));
+  g.userData.head = top;
+  return g;
+}
+
+/** A little saucer with a tractor beam down to the lane, and a warning ring on the road. */
+export function makeBeam(len: number, indoor = false): THREE.Group {
+  const g = new THREE.Group();
+  const ufo = new THREE.Group();
+  const hull = new THREE.Mesh(new THREE.SphereGeometry(1.4, 24, 10), ALIEN.hull);
+  hull.scale.set(1, 0.24, 1);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.6, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), std('#9fe8ff', 0.05, { transparent: true, opacity: 0.85 }));
+  dome.position.y = 0.2;
+  ufo.add(hull, dome);
+  const pilot = alienHead(0.6);
+  pilot.position.y = 0.35;
+  ufo.add(pilot);
+  ufo.position.set(0, indoor ? 4.6 : 5.4, -len / 2);
+  g.add(ufo);
+  const col = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 1.0, indoor ? 4.6 : 5.4, 20, 1, true), ALIEN.beam);
+  col.position.set(0, (indoor ? 4.6 : 5.4) / 2, -len / 2);
+  g.add(col);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.85, 1.05, 28), ALIEN.ring);
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.set(0, 0.04, -len / 2);
+  g.add(ring);
+  g.userData.ufo = ufo;
+  g.userData.beam = col;
+  return g;
+}
+
+/** A neighbour being lifted up a beam: run through it to pull them out. */
+export function makeAbductee(): THREE.Group {
+  const g = makeBeam(1.2);
+  const p = makePerson({ top: ['#e67e22', '#3db6e8', '#c0392b'][(Math.random() * 3) | 0], legs: '#333', hair: '#5a3a22' });
+  p.position.set(0, 0.9, -0.6);
+  p.rotation.x = 0.15;
+  const up = p.userData.upper as THREE.Group;
+  for (const s of [-1, 1]) {
+    const a = cap(0.06, 0.4, p.userData.top);
+    a.position.set(s * 0.25, 0.8, 0);
+    a.rotation.z = s * 2.6;
+    up.add(a);
+  }
+  g.add(p);
+  g.userData.person = p;
+  g.userData.lifting = true;
+  return g;
+}
+
+/** A scout alien your size (indoors), riding a toy car at you. */
+export function makeScout(len: number): THREE.Group {
+  const g = new THREE.Group();
+  const car = rbox(1.3, 0.4, len, 0.15, std('#8e44ad', 0.3, { metalness: 0.3 }), 0, 0.3, -len / 2);
+  g.add(car);
+  for (const z of [-0.3, -(len - 0.3)]) for (const x of [-0.6, 0.6]) {
+    const w = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.12, 12), M.tire);
+    w.rotation.z = Math.PI / 2;
+    w.position.set(x, 0.15, z);
+    g.add(w);
+  }
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 0.4, 10), ALIEN.skin);
+  body.position.set(0, 0.7, -len / 2);
+  const head = alienHead(0.75);
+  head.position.set(0, 1.05, -len / 2);
+  g.add(body, head);
+  g.userData.head = head;
   return g;
 }

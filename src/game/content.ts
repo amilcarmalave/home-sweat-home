@@ -36,6 +36,15 @@ export interface ObstacleKind {
   spring?: number;
   /** Crouch-slide through it to smash it (the Bills' envelope piles). Jumping it also works. */
   slide?: boolean;
+  /** One of the invaders: counts toward "aliens popped"; says something when popped. */
+  alien?: boolean;
+  quips?: string[];
+  /** Slide under it and it topples (the trench-coat stack). Points. */
+  topple?: number;
+  /** A tractor beam: dodge it, or with the umbrella, arms up to bounce it back. */
+  reflect?: boolean;
+  /** A neighbour being abducted: run through the beam to pull them out. */
+  rescue?: boolean;
   /** Slopes from the floor (its base) up to `top` along its length: run up it, never a hit. */
   ramp?: boolean;
   /** Up in the air (carport, shelf): stand on top or run underneath, never a hit. */
@@ -136,6 +145,25 @@ export const KINDS = {
   toycar: { type: 'low', len: 1.4, top: 0.6, label: 'Wind-up toy car' },
   orange: { type: 'low', rolls: true, len: 0.9, top: 0.85, label: 'Rolling orange' },
   rccar: { type: 'low', len: 1.6, top: 0.55, label: 'RC car', clearWord: 'HOPPED IT' },
+  // ----- The invasion -----
+  grabber: {
+    type: 'block', len: 0.7, top: 1.5, alien: true, label: 'Grabber',
+    stomp: { points: 200, label: 'POP!' },
+    bubble: ['Hello, fellow human', 'Nice weather, earthling', 'I am Dave. A normal Dave.', 'Have you tried our free Wi-Fi?'],
+    quips: ['Ow, my third knee!', 'Tell the Mothership I tried', 'Rude!', 'I was promised snacks', 'Not the antennae!', 'This planet is mean'],
+  },
+  grabstack: {
+    type: 'high', len: 0.8, bottom: 1.15, alien: true, topple: 250, label: 'Three Grabbers in a trench coat',
+    bubble: ['We are one tall man', 'Just one guy here', 'Normal human height'],
+    quips: ['Timber!', 'I told you I should be the bottom', 'Our disguise!'],
+  },
+  beam: { type: 'block', len: 2.0, top: 4.5, alien: true, reflect: true, label: 'Tractor beam', clearWord: 'NOT TODAY' },
+  abductee: { type: 'block', len: 1.2, top: 3.5, rescue: true, label: 'Neighbour', bubble: ['HELP!', 'Not again!', 'My casserole is in the oven!', 'Put me DOWN'] },
+  scout: {
+    type: 'block', len: 1.4, top: 0.95, alien: true, label: 'Scout on a toy car',
+    stomp: { points: 150, label: 'POP!' },
+    quips: ['Abort! Abort!', 'Tiny human attacks!', 'Mommy ship!'],
+  },
   // ----- The high road -----
   gantry: { type: 'high', len: 0.6, bottom: 1.2, label: 'Overhead sign', clearWord: 'HEADS DOWN' },
   trampoline: { type: 'low', len: 2.4, top: 0.35, ride: true, spring: 15.5, label: 'Backyard trampoline' },
@@ -166,7 +194,7 @@ export function kindOf(id: KindId): ObstacleKind {
 export type SpecialKind = 'parcel' | 'sock';
 
 /** Power-ups of our own: umbrella glide, cart ride, coupon magnet, agent suit, paper airplane. */
-export type PowerKind = 'umbrella' | 'cart' | 'magnet' | 'suit' | 'plane';
+export type PowerKind = 'umbrella' | 'cart' | 'magnet' | 'suit' | 'plane' | 'mallet';
 
 export interface PlacedPower {
   id: number;
@@ -217,6 +245,8 @@ export interface Section {
   beats: number;
   /** Speed multiplier while in this section (warm-up < 1, cool-down well below). */
   pace?: number;
+  /** Expert tier: a move every half second. Dealt only late in a run. */
+  expert?: boolean;
   build(s: SectionBuilder): void;
 }
 

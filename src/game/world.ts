@@ -807,6 +807,7 @@ export class World {
   private portrait = false;
   private kick = 0;
   private gear: THREE.Object3D | null = null;
+  private swingT = 0;
   private gearKind: string | null = null;
   private chevrons: THREE.Mesh[][] = [];
   private warnUntil = new Map<number, number>();
@@ -1035,6 +1036,17 @@ export class World {
     this.sparkles.burst(new THREE.Vector3(sim.x, sim.y + 0.05, -sim.d), Math.round(4 + hard * 8), sim.stage.setting === 'outdoor' ? '#d9d2c4' : '#e9dcc0', 2);
   }
 
+  /** Swing the mallet. */
+  swing() {
+    this.swingT = 0.3;
+  }
+
+  /** Confetti and goo-free sparkle where an alien popped. */
+  pop(lane: number, z: number, y: number) {
+    this.sparkles.burst(new THREE.Vector3(lane * LW, y, -z), 26, '#9ff0b8', 5);
+    this.sparkles.burst(new THREE.Vector3(lane * LW, y, -z), 14, '#ff9ad5', 4);
+  }
+
   /** Something is coming down this lane: light its chevrons. */
   warnLane(lane: number) {
     this.warnUntil.set(lane, this.time + 1.6);
@@ -1186,6 +1198,21 @@ export class World {
       for (const r of dr.userData.rotors as THREE.Mesh[]) r.rotation.y += dt * 40;
     }
     if (u.key) (u.key as THREE.Mesh).rotation.z += dt * 8;
+    if (u.ufo && !o.smashed) {
+      (u.ufo as THREE.Object3D).rotation.y += dt * 3;
+      (u.beam as THREE.Mesh).scale.x = (u.beam as THREE.Mesh).scale.z = 1 + Math.sin(t * 12) * 0.06;
+    }
+    if (u.lifting && !o.smashed && u.person) {
+      // Passed it by: they go up.
+      const p = u.person as THREE.Object3D;
+      p.position.y = o.cleared ? p.position.y + dt * 3 : 0.9 + Math.sin(t * 3 + o.id) * 0.12;
+      p.rotation.z = Math.sin(t * 2 + o.id) * 0.3;
+    }
+    if (u.alien && !o.smashed) {
+      const a = u.alien as THREE.Object3D;
+      a.position.y = Math.abs(Math.sin(t * 9 + o.id)) * 0.06;
+      a.rotation.y = Math.sin(t * 2 + o.id) * 0.2;
+    }
     l.obj.traverse((m) => {
       if (m.userData.flutter) m.rotation.x = Math.sin(t * 3 + o.z) * 0.12;
       if (m.userData.bob) m.position.y = m.userData.bob + Math.sin(t * 2.4 + o.z) * 0.06;
@@ -1224,6 +1251,28 @@ export class World {
         person.rotation.y = (o.lane >= 0 ? 1 : -1) * k * 0.9;
         const wave = person.userData.wave as THREE.Mesh | undefined;
         if (wave) wave.rotation.z = -0.2 + Math.sin(t * 12) * 0.4;
+      }
+    } else if (o.smashed && (o.def.alien || o.def.rescue)) {
+      l.goneT += dt;
+      if (o.def.rescue) {
+        // Pulled out: the neighbour drops to the road and the beam snaps off.
+        if (person) person.position.y = Math.max(0, person.position.y - dt * 6);
+        const beam = u.beam as THREE.Mesh | undefined;
+        if (beam) beam.visible = false;
+        const ufo = u.ufo as THREE.Object3D | undefined;
+        if (ufo) ufo.position.y += dt * 8;
+      } else if (o.kind === 'beam') {
+        // Bounced back: the saucer spins off and up.
+        const ufo = u.ufo as THREE.Object3D;
+        ufo.position.y += dt * 9;
+        ufo.rotation.z += dt * 8;
+        (u.beam as THREE.Mesh).visible = false;
+      } else {
+        // Popped like a party balloon.
+        const k = l.goneT;
+        const sc = k < 0.1 ? 1 + k * 4 : Math.max(0, 1.4 - (k - 0.1) * 6);
+        l.obj.scale.setScalar(sc);
+        l.obj.position.y = o.base + k * 2;
       }
     } else if (o.smashed) {
       l.goneT += dt;
@@ -1432,6 +1481,12 @@ export class World {
       if (this.gear) r.add(this.gear);
     }
     if (this.gear && sim.power === 'umbrella') this.gear.rotation.y = this.time * 2;
+    const swing = this.gear?.userData.swing as THREE.Object3D | undefined;
+    if (swing) {
+      this.swingT = Math.max(0, this.swingT - dt);
+      const k = this.swingT > 0 ? Math.sin((1 - this.swingT / 0.3) * Math.PI) : 0;
+      swing.rotation.x = 0.4 - k * 2.4;
+    }
     (this.boostGlow.material as THREE.MeshBasicMaterial).opacity = sim.boosting ? 0.1 + 0.05 * Math.sin(this.time * 18) : 0;
     this.boostGlow.position.y = sim.crouching ? 0.5 : 0.95;
 
