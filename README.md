@@ -9,14 +9,19 @@ npm test         # unit tests
 npm run deploy   # publish to GitHub Pages (gh-pages branch)
 ```
 
-## The runner (first build)
+## The runner
 
-Open **game.html** (from the dev server, or the Pages site) and pick a runner. Residential Street at full size, then a saucer beams you into a Living Room at 1/30 scale.
+Open **game.html** (from the dev server, or the Pages site), pick a runner, then either:
+
+- **20-minute session**: warm-up, Residential Street, the Living Room (shrunk by a saucer's beam), Downtown (out through the pet door), the Kitchen, and the Home Stretch at dusk with the Bills, then a cool-down walk. Each place ends in a mini boss.
+- **Quick run** (~6 min): the street and the living room.
+
+No lives: a hit is a stumble and the chaser (the Late Fee outside, the Robo-Vac inside) closes in; stumble again while it's on you and you're caught, which costs points and your combo, and you keep running. Routes run at three heights: van and bus roofs, carports, hedges, fence grinds; book stacks, the footstool, the armrest, the cable tightrope.
 
 - **Keyboard:** ← → / A D lanes · ↑ W Space jump · ↓ S crouch (hold to stay low) · Shift boost · hold R to "run in place" · P / Esc pause
 - **Phone:** swipe ← → lanes · swipe ↑ jump · swipe ↓ crouch (keep the finger down to stay low) · tap boost
 - Arms up (the camera's boost action; Shift / tap for now) declines the Cold Brew evangelist and hits Skip Intro on the Smart TV. Jump on roofs, phone zombies and the salesman's clipboard. M mutes the music.
-- `` ` `` or the DEV button toggles the dev overlay (game state + incoming actions). `?stage=1` starts in the Living Room.
+- `` ` `` or the DEV button toggles the dev overlay (game state + incoming actions). `?session=full&stage=2` starts the full session at its third place.
 
 Stages are hand-made sections on the music's beat grid (`src/game/content.ts`), each ending in a mini boss (`src/game/boss.ts`). The music is generated in the browser and clocked by distance (`src/game/music.ts`), so obstacles land on the beat at any running pace.
 

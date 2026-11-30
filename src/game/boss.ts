@@ -31,7 +31,9 @@ export interface Boss {
 }
 
 export function makeBoss(kind: BossKind, sim: RunnerSim): Boss {
-  return kind === 'salesman' ? new SalesmanBoss(sim) : new SmartTvBoss(sim);
+  const b = kind === 'salesman' ? new SalesmanBoss(sim) : new ScreenBoss(sim, SCREEN_BOSSES[kind]);
+  sim.word(b.name.toUpperCase(), 'boss');
+  return b;
 }
 
 const LW = 2.1;
@@ -70,7 +72,6 @@ export class SalesmanBoss implements Boss {
   constructor(sim: RunnerSim) {
     this.lane = otherLane(sim.lane, Math.random());
     this.x = this.lane * LW;
-    sim.word('THE BIG PITCH', 'boss');
   }
 
   private go(s: SalesmanBoss['state']) {
@@ -80,7 +81,7 @@ export class SalesmanBoss implements Boss {
 
   update(sim: RunnerSim, dt: number) {
     this.t += dt;
-    const nearEnd = sim.d > sim.track.length - 45;
+    const nearEnd = sim.d > sim.track.bossEnd - 45;
     if (nearEnd && !this.done) {
       this.done = true;
       this.say = "I'll be back with a better offer!";
@@ -195,61 +196,126 @@ export class SalesmanBoss implements Boss {
 
 type Pattern = { kind: KindId; lanes: Lane[] }[];
 
-/** The Smart TV: it fires autoplay trailers down the lanes. Arms up to Skip Intro when it offers. */
-export class SmartTvBoss implements Boss {
-  readonly kind = 'tv' as const;
-  readonly name = 'The Smart TV';
-  hp = 3;
-  readonly maxHp = 3;
+/** Everything that makes one "screen boss" its own: names, jokes, what it fires. */
+export interface ScreenBossConfig {
+  kind: BossKind;
+  name: string;
+  hp: number;
+  intro: string;
+  fireScreens: string[];
+  waitScreen: string;
+  skipScreen: string;
+  /** Prompt goal shown with the arms-up control. */
+  skipGoal: string;
+  hitWord: string;
+  winWord: string;
+  missWord: string;
+  loseScreen: string;
+  loseWord: string;
+  /** What it fires: a wall (step aside), a hurdle (jump), an overhead bar (duck). */
+  kinds: { block: KindId; low: KindId; high: KindId };
+  /** Projectile speed toward you, m/s. */
+  vz: number;
+}
+
+export const SCREEN_BOSSES: Record<'tv' | 'jumbotron' | 'fridge' | 'bills', ScreenBossConfig> = {
+  tv: {
+    kind: 'tv', name: 'The Smart TV', hp: 3, intro: 'Are you still watching?',
+    fireScreens: ['NOW PLAYING: EXPLOSIONS 7', 'TRAILER · TRAILER · TRAILER', 'BASED ON A TRUE AD'],
+    waitScreen: 'SKIP INTRO…', skipScreen: 'SKIP INTRO ▸', skipGoal: 'Skip Intro', hitWord: 'SKIPPED!', winWord: 'SCREEN OFF!',
+    missWord: 'AUTOPLAYING…', loseScreen: 'NEXT EPISODE IN 5…', loseWord: 'IT AUTOPLAYED',
+    kinds: { block: 'trailer', low: 'loadbar', high: 'subtitle' }, vz: -9,
+  },
+  jumbotron: {
+    kind: 'jumbotron', name: 'The Jumbotron', hp: 3, intro: 'This ad cannot be skipped',
+    fireScreens: ['50% OFF* *OF NOTHING', 'BUY NOW · THINK LATER', 'YOU NEED THIS'],
+    waitScreen: 'SKIP AD IN 3…', skipScreen: 'SKIP AD ▸', skipGoal: 'Skip Ad', hitWord: 'AD SKIPPED!', winWord: 'BLACKOUT!',
+    missWord: 'UNSKIPPABLE…', loseScreen: 'AD 2 OF 9', loseWord: 'IT KEPT PLAYING',
+    kinds: { block: 'trailer', low: 'loadbar', high: 'subtitle' }, vz: -10,
+  },
+  fridge: {
+    kind: 'fridge', name: 'The Firmware-Updating Fridge', hp: 3, intro: 'Update 3 of 47. Please wait.',
+    fireScreens: ['INSTALLING ICE 2.0', 'RECALIBRATING CHEESE', 'UPDATE 4 OF 47'],
+    waitScreen: 'REBOOTING…', skipScreen: 'CANCEL UPDATE ▸', skipGoal: 'Cancel the update', hitWord: 'CANCELLED!', winWord: 'FACTORY RESET!',
+    missWord: 'STILL UPDATING…', loseScreen: 'UPDATE 5 OF 47', loseWord: 'IT KEPT UPDATING',
+    kinds: { block: 'icewall', low: 'icecube', high: 'frost' }, vz: -9,
+  },
+  bills: {
+    kind: 'bills', name: 'The Bills', hp: 4, intro: 'You have 4 unpaid items.',
+    fireScreens: ['UTILITIES · DUE TODAY', 'SUBSCRIPTION RENEWED', 'THE LATE FEE'],
+    waitScreen: 'PROCESSING…', skipScreen: 'PAY IN FULL ▸', skipGoal: 'Pay the bill', hitWord: 'PAID!', winWord: 'ALL PAID UP!',
+    missWord: 'INTEREST ADDED…', loseScreen: 'SEE YOU NEXT MONTH', loseWord: 'SEE YOU NEXT MONTH',
+    kinds: { block: 'latefee', low: 'envelope', high: 'invoice' }, vz: -10,
+  },
+};
+
+/**
+ * A "screen boss": it waits at the end of the arena and fires waves down the
+ * lanes, then opens a window where arms up lands a hit. The Smart TV, the
+ * Jumbotron, the Fridge and the Bills are all this, with their own jokes.
+ */
+export class ScreenBoss implements Boss {
+  readonly kind: BossKind;
+  readonly name: string;
+  hp: number;
+  readonly maxHp: number;
   done = false;
   won = false;
   prompt: Prompt | null = null;
   say: string | null = null;
   state: 'intro' | 'fire' | 'cooldown' | 'skip' | 'defeated' | 'gone' = 'intro';
   t = 0;
-  /** TV distance ahead, m. */
+  /** Distance ahead, m. */
   gap = 70;
-  /** 0..1 glitch flash after a skip. */
+  /** 0..1 glitch flash after a hit. */
   glitch = 0;
   /** What's on the screen. */
-  screen = 'ARE YOU STILL WATCHING?';
+  screen: string;
   private lastBeat = 0;
   private shots = 0;
   private wave = 0;
 
-  constructor(sim: RunnerSim) {
+  constructor(
+    sim: RunnerSim,
+    readonly cfg: ScreenBossConfig,
+  ) {
+    this.kind = cfg.kind;
+    this.name = cfg.name;
+    this.hp = this.maxHp = cfg.hp;
+    this.screen = cfg.intro.toUpperCase();
     this.lastBeat = Math.floor(sim.beat);
-    sim.word('THE SMART TV', 'boss');
   }
 
-  private go(s: SmartTvBoss['state']) {
+  private go(s: ScreenBoss['state']) {
     this.state = s;
     this.t = 0;
   }
 
   private patterns(): Pattern[] {
-    const r = () => lanes[(Math.random() * 3) | 0];
-    const open = r();
+    const k = this.cfg.kinds;
+    const open = lanes[(Math.random() * 3) | 0];
     const blocked = lanes.filter((l) => l !== open);
+    const wall: Lane = open === 0 ? 1 : 0;
     return [
-      [{ kind: 'trailer', lanes: blocked }],
-      [{ kind: 'loadbar', lanes }],
-      [{ kind: 'subtitle', lanes }],
+      [{ kind: k.block, lanes: blocked }],
+      [{ kind: k.low, lanes }],
+      [{ kind: k.high, lanes }],
       [
-        { kind: 'trailer', lanes: [open === 0 ? 1 : 0] },
-        { kind: 'loadbar', lanes: lanes.filter((l) => l !== (open === 0 ? 1 : 0)) },
+        { kind: k.block, lanes: [wall] },
+        { kind: k.low, lanes: lanes.filter((l) => l !== wall) },
       ],
     ];
   }
 
   update(sim: RunnerSim, dt: number) {
+    const c = this.cfg;
     this.t += dt;
     this.glitch = Math.max(0, this.glitch - dt * 2);
-    if (sim.d > sim.track.length - 40 && !this.done) {
+    if (sim.d > sim.track.bossEnd - 40 && !this.done) {
       this.done = true;
       this.prompt = null;
-      this.screen = 'NEXT EPISODE IN 5…';
-      sim.word('IT AUTOPLAYED', 'bad');
+      this.screen = c.loseScreen;
+      sim.word(c.loseWord, 'bad');
       sim.emit({ type: 'bossEnd', won: false });
       this.go('gone');
     }
@@ -258,19 +324,16 @@ export class SmartTvBoss implements Boss {
     this.lastBeat = beat;
     switch (this.state) {
       case 'intro':
-        this.say = 'Are you still watching?';
+        this.say = c.intro;
         if (this.t > 2.4) this.go('fire');
         break;
       case 'fire':
         this.say = null;
-        this.screen = ['NOW PLAYING: EXPLOSIONS 7', 'TRAILER · TRAILER · TRAILER', 'BASED ON A TRUE AD'][this.wave % 3];
-        // A wave every second beat, 4 waves, then a skip window.
+        this.screen = c.fireScreens[this.wave % c.fireScreens.length];
+        // A wave every second beat, 4 waves, then a window.
         if (newBeat && beat % 2 === 0) {
-          const pats = this.patterns();
-          const p = pats[this.shots % pats.length];
-          for (const part of p) {
-            for (const lane of part.lanes) sim.dyn.push(placeObstacle(part.kind, lane, sim.d + 46, { vz: -9 }));
-          }
+          const p = this.patterns()[this.shots % 4];
+          for (const part of p) for (const lane of part.lanes) sim.dyn.push(placeObstacle(part.kind, lane, sim.d + 46, { vz: c.vz }));
           this.shots++;
           if (this.shots % 4 === 0) {
             this.wave++;
@@ -279,16 +342,16 @@ export class SmartTvBoss implements Boss {
         }
         break;
       case 'cooldown':
-        // Only offer Skip Intro once the last wave is behind you: never arms up and dodge at once.
-        this.screen = 'SKIP INTRO…';
+        // Only open the window once the last wave is behind you: never arms up and dodge at once.
+        this.screen = c.waitScreen;
         if (sim.dyn.every((o) => o.z + o.len < sim.d - 0.5) && this.t > 0.4) this.go('skip');
         break;
       case 'skip':
-        this.screen = 'SKIP INTRO ▸';
-        this.prompt = { action: 'arms', text: 'Skip Intro' };
+        this.screen = c.skipScreen;
+        this.prompt = { action: 'arms', text: c.skipGoal };
         if (this.t > 3.0) {
           this.prompt = null;
-          sim.word('AUTOPLAYING…', 'bad');
+          sim.word(c.missWord, 'bad');
           this.go('fire');
         }
         break;
@@ -305,18 +368,18 @@ export class SmartTvBoss implements Boss {
     this.glitch = 1;
     this.prompt = null;
     const p = sim.award(300);
-    sim.emit({ type: 'bonus', points: p, label: 'SKIPPED' });
+    sim.emit({ type: 'bonus', points: p, label: this.cfg.hitWord });
     sim.emit({ type: 'bossHit', hp: this.hp });
     if (this.hp <= 0) {
       this.done = this.won = true;
       sim.bossesBeaten++;
       this.screen = '';
-      sim.award(500);
-      sim.word('SCREEN OFF!', 'boss');
+      sim.award(500 + 250 * this.maxHp);
+      sim.word(this.cfg.winWord, 'boss');
       sim.emit({ type: 'bossEnd', won: true });
       this.go('defeated');
     } else {
-      sim.word('SKIPPED!', 'great');
+      sim.word(this.cfg.hitWord, 'great');
       this.go('fire');
     }
     return true;

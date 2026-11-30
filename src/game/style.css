@@ -564,6 +564,45 @@ body {
 .go {
   background: var(--road);
   color: #fff;
+  display: grid;
+  gap: 2px;
+}
+.go small {
+  font: 600 12px var(--font);
+  opacity: 0.85;
+}
+.letterbox {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+.letterbox i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 11vh;
+  background: #000;
+  animation: lbIn 2.8s ease-in-out forwards;
+}
+.letterbox i:first-child {
+  top: 0;
+  transform-origin: top;
+}
+.letterbox i:last-child {
+  bottom: 0;
+  transform-origin: bottom;
+}
+@keyframes lbIn {
+  0% {
+    transform: scaleY(0);
+  }
+  15%,
+  80% {
+    transform: scaleY(1);
+  }
+  100% {
+    transform: scaleY(0);
+  }
 }
 .ghost {
   background: transparent;

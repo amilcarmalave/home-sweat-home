@@ -1,6 +1,7 @@
 import type { ActionFrame, GameActionEvent } from '../input/actions';
 import { makeBoss, type Boss } from './boss';
 import { LANE_W, STAGES, buildTrack, type Lane, type PlacedObstacle, type StageDef, type Track } from './content';
+import { transitionBetween, type Transition } from './session';
 
 /** Tuning. Same at both sizes: only the art scales. */
 export const TUNE = {
@@ -21,8 +22,8 @@ export const TUNE = {
   magnetHalfWidth: 3.4,
   /** A second stumble within this many seconds of the first = caught. */
   catchWindow: 5,
-  pacePerMin: 0.025,
-  paceCap: 0.3,
+  pacePerMin: 0.02,
+  paceCap: 0.2,
   /** Seconds of clean running for the chaser to fall all the way back. */
   chaseFall: 6,
   caughtTime: 1.6,
@@ -71,7 +72,7 @@ export type GameEvent =
   | { type: 'bossStart'; name: string }
   | { type: 'bossHit'; hp: number }
   | { type: 'bossEnd'; won: boolean }
-  | { type: 'beam' }
+  | { type: 'beam'; transition: Transition }
   | { type: 'stage'; index: number; stage: StageDef }
   | { type: 'finish'; score: number };
 
@@ -96,6 +97,8 @@ export class RunnerSim {
   boss: Boss | null = null;
   phase: Phase = 'countdown';
   phaseTime = 0;
+  /** How the current stage change happens (while phase is 'beam'). */
+  transition: Transition = 'shrink';
 
   /** Distance along the stage, m. */
   d = 0;
@@ -110,12 +113,14 @@ export class RunnerSim {
   airT = 0;
   jumpBufferT = 0;
 
+  /** Metres run this session, all stages. */
+  distance = 0;
   /** Seconds spent running this session (across stages): the pace builds with it. */
   runTime = 0;
   /** Sideways speed, m/s (for leaning and camera roll). */
   lateralV = 0;
 
-  /** Pace multiplier: +2.5 % per minute of running, capped at +30 % (about minute 12). */
+  /** Pace multiplier: +2 % per minute of running, capped at +20 % (minute 10). */
   get paceMult(): number {
     return 1 + Math.min(TUNE.paceCap, (this.runTime / 60) * TUNE.pacePerMin);
   }
@@ -190,7 +195,7 @@ export class RunnerSim {
   }
 
   get inBoss(): boolean {
-    return this.d >= this.track.bossStart;
+    return this.d >= this.track.bossStart && this.d < this.track.bossEnd;
   }
 
   drainEvents(): GameEvent[] {
@@ -267,18 +272,21 @@ export class RunnerSim {
         this.moveSideways(dt);
         if (this.phaseTime >= TUNE.countdown) this.setPhase('running');
         return;
-      case 'beam':
-        this.speed *= Math.pow(0.15, dt);
+      case 'beam': {
+        // Shrink: the saucer lifts you (slow to a stop). Grow / walk: keep running through.
+        if (this.transition === 'shrink') this.speed *= Math.pow(0.15, dt);
         this.d += this.speed * dt;
-        if (this.phaseTime >= TUNE.beamTime) {
+        if (this.phaseTime >= this.transitionTime) {
+          const via = this.transition;
           this.loadStage(this.stageIndex + 1);
-          // Dropped in from the beam: fall onto the floor, then run.
-          this.y = 5;
-          this.grounded = false;
-          this.speed = this.stage.baseSpeed;
+          // Dropped in from the beam onto the floor; otherwise you just keep running.
+          this.y = via === 'shrink' ? 5 : 0;
+          this.grounded = via !== 'shrink';
+          this.speed = this.stage.baseSpeed * this.paceMult;
           this.setPhase('running');
         }
         return;
+      }
       case 'finished':
         this.speed *= Math.pow(0.05, dt);
         return;
@@ -349,7 +357,7 @@ export class RunnerSim {
       if (!best) best = o;
     }
     if (best) {
-      best.posed = true;
+      for (const o of this.track.obstacles) if (o.def.pose && Math.abs(o.z - best.z) < 2) o.posed = true;
       const pose = best.def.pose!;
       const points = this.award(pose.points);
       this.combo++;
@@ -419,12 +427,15 @@ export class RunnerSim {
     // Speed.
     const s = this.stage;
     this.runTime += dt;
-    let target = s.baseSpeed * this.paceMult * (1 + TUNE.effortSpeed * this.effort);
+    const sec = this.track.sections[Math.max(0, this.sectionIdx - 1)];
+    const sectionPace = this.inBoss ? 1 : sec?.pace ?? 1;
+    let target = s.baseSpeed * this.paceMult * sectionPace * (1 + TUNE.effortSpeed * this.effort);
     if (this.boosting) target *= TUNE.boostSpeed;
     if (this.stumbleT > 0) target *= 0.55;
     this.speed += (target - this.speed) * Math.min(1, dt * 4);
     const prevD = this.d;
     this.d += this.speed * dt;
+    this.distance += this.speed * dt;
     this.score += this.speed * dt * 0.5 * (1 + this.effort);
 
     this.moveSideways(dt);
@@ -479,8 +490,9 @@ export class RunnerSim {
 
     if (this.d >= this.track.length) {
       if (this.stageIndex + 1 < this.stages.length) {
+        this.transition = transitionBetween(this.stage, this.stages[this.stageIndex + 1]);
         this.setPhase('beam');
-        this.emit({ type: 'beam' });
+        this.emit({ type: 'beam', transition: this.transition });
       } else {
         this.setPhase('finished');
         this.emit({ type: 'finish', score: Math.round(this.score) });
@@ -691,6 +703,11 @@ export class RunnerSim {
       this.grindT += dt;
       this.speed += dt * 2;
     }
+  }
+
+  /** Seconds the current transition takes. */
+  get transitionTime(): number {
+    return this.transition === 'shrink' ? TUNE.beamTime : this.transition === 'grow' ? 2.6 : 1.4;
   }
 
   /** Who is chasing you on this stage. */

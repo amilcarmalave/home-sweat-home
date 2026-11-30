@@ -5,6 +5,7 @@ import { TouchActions } from '../input/touchActions';
 import type { RunnerLook } from './art';
 import type { Prompt } from './boss';
 import { Music } from './music';
+import { SESSIONS, type SessionDef } from './session';
 import { RunnerSim, TUNE, type GameEvent, type WordTone } from './sim';
 import { sfx } from './sfx';
 import { World } from './world';
@@ -32,7 +33,8 @@ try {
   /* private mode */
 }
 const startStage = Number(params.get('stage')) || 0;
-let sim = new RunnerSim({ startStage });
+let session: SessionDef = SESSIONS[params.get('session') === 'full' ? 'full' : 'quick'];
+let sim = new RunnerSim({ stages: session.stages, startStage });
 const world = new World(canvas, look);
 const music = new Music();
 let devOn = import.meta.env.DEV || params.has('dev');
@@ -65,6 +67,8 @@ function buzz(pattern: number | number[]) {
     /* not supported */
   }
 }
+/** Set by a stage transition, so the "SHRUNK!" / "FULL SIZE!" words show only after one. */
+let afterTransition = false;
 /** Slow motion: scale and seconds left (real time). */
 let slow = { scale: 1, left: 0 };
 
@@ -99,10 +103,11 @@ function pickLook(l: RunnerLook) {
 document.querySelectorAll<HTMLButtonElement>('.who').forEach((b) => b.addEventListener('click', () => pickLook(b.dataset.look as RunnerLook)));
 pickLook(look);
 
-function startRun() {
+function startRun(id: SessionDef['id'] = session.id) {
   sfx.unlock();
   music.unlock();
-  sim = new RunnerSim({ startStage });
+  session = SESSIONS[id];
+  sim = new RunnerSim({ stages: session.stages, startStage });
   world.resetStage();
   show('play');
   stageCard();
@@ -119,10 +124,11 @@ function resume() {
   show('play');
 }
 
-$('startBtn').addEventListener('click', startRun);
-$('againBtn').addEventListener('click', startRun);
+$('startBtn').addEventListener('click', () => startRun('quick'));
+$('fullBtn').addEventListener('click', () => startRun('full'));
+$('againBtn').addEventListener('click', () => startRun());
 $('resumeBtn').addEventListener('click', resume);
-$('restartBtn').addEventListener('click', startRun);
+$('restartBtn').addEventListener('click', () => startRun());
 $('pauseBtn').addEventListener('click', pause);
 $('devBtn').addEventListener('click', () => {
   devOn = !devOn;
@@ -134,7 +140,8 @@ window.addEventListener('keydown', (e) => {
     if (screen === 'play') pause();
     else if (screen === 'paused') resume();
   } else if (e.code === 'Enter') {
-    if (screen === 'start' || screen === 'finished') startRun();
+    if (screen === 'start') startRun('full');
+    else if (screen === 'finished') startRun();
     else if (screen === 'paused') resume();
   } else if (e.code === 'Backquote') {
     devOn = !devOn;
@@ -180,7 +187,7 @@ const el = {
 
 function stageCard() {
   const s = sim.stage;
-  $('stageCardKicker').textContent = s.setting === 'outdoor' ? 'Outdoors · full size · visitors' : 'Indoors · tiny · ads everywhere';
+  $('stageCardKicker').textContent = s.kicker ?? (s.setting === 'outdoor' ? 'Outdoors · full size · visitors' : 'Indoors · tiny · ads everywhere');
   $('stageCardName').textContent = s.name;
   const card = $('stageCard');
   card.hidden = false;
@@ -325,9 +332,11 @@ function renderHud() {
   el.boost.classList.toggle('on', sim.boosting);
   el.countdown.textContent = sim.phase === 'countdown' ? String(Math.ceil(TUNE.countdown - sim.phaseTime)) : '';
   el.hitFlash.style.opacity = String(world.hitAmount * 0.8);
+  // White-out around each stage change, timed to the transition.
   const bt = world.beamTime;
+  const tt = sim.transitionTime;
   let white = 0;
-  if (sim.phase === 'beam' && bt >= 0) white = Math.max(0, Math.min(1, (bt - 3.0) / 1.0));
+  if (sim.phase === 'beam' && bt >= 0) white = Math.max(0, Math.min(1, (bt - (tt - 1.2)) / 1.0));
   else if (sim.stageIndex > 0 && sim.phase === 'running' && sim.phaseTime < 0.8 && bt >= 0) white = 1 - sim.phaseTime / 0.8;
   el.beamFlash.style.opacity = String(white);
   const prompt = currentPrompt();
@@ -413,15 +422,30 @@ function feedback(events: GameEvent[]) {
       case 'section':
         banner(e.title);
         break;
-      case 'bossStart':
+      case 'bossStart': {
         sfx.boss();
+        const lb = $('letterbox');
+        lb.hidden = false;
+        lb.querySelectorAll('i').forEach((i) => {
+          i.style.animation = 'none';
+          void i.offsetWidth;
+          i.style.animation = '';
+        });
+        window.setTimeout(() => (lb.hidden = true), 2900);
+        banner(`BOSS · ${e.name}`);
         break;
+      }
       case 'bossHit':
         sfx.bossHit();
         world.onHit();
         break;
       case 'bossEnd':
-        if (e.won) sfx.special();
+        if (e.won) {
+          sfx.special();
+          slow = { scale: 0.35, left: 0.9 };
+          for (let i = 0; i < 5; i++) world.sparkle(i % 3 - 1, sim.d + 4 + i, 1.5 + (i % 2), true);
+          callout('BOSS DOWN <em>bonus!</em>');
+        }
         break;
       case 'hit':
         world.onHit();
@@ -459,15 +483,24 @@ function feedback(events: GameEvent[]) {
         sfx.boost();
         break;
       case 'beam':
+        afterTransition = true;
         world.onBeam();
-        sfx.beam();
-        bigWord('INCOMING SAUCER', 'boss');
+        if (e.transition === 'shrink') {
+          sfx.beam();
+          bigWord('INCOMING SAUCER', 'boss');
+        } else if (e.transition === 'grow') {
+          sfx.special();
+          bigWord('OUT THE PET DOOR!', 'great');
+        } else bigWord('ROUND THE CORNER', 'good');
         break;
       case 'stage':
-        if (e.index > 0) {
+        if (e.index > 0 && sim.phaseTime < 0.1 && afterTransition) {
+          afterTransition = false;
+          const via = sim.transition;
           window.setTimeout(() => {
             stageCard();
-            bigWord('SHRUNK! 1/30', 'great');
+            if (via === 'shrink') bigWord('SHRUNK! 1/30', 'great');
+            else if (via === 'grow') bigWord('FULL SIZE!', 'great');
           }, 200);
         }
         break;
@@ -486,6 +519,12 @@ function feedback(events: GameEvent[]) {
           $('finClose').textContent = String(sim.closeCalls);
           $('finBosses').textContent = `${sim.bossesBeaten}/2`;
           $('finCaught').textContent = String(sim.timesCaught);
+          const mins = Math.floor(sim.runTime / 60);
+          $('finTime').textContent = `${mins}:${String(Math.floor(sim.runTime % 60)).padStart(2, '0')}`;
+          $('finDist').textContent = sim.distance >= 1000 ? `${(sim.distance / 1000).toFixed(2)} km` : `${Math.round(sim.distance)} m`;
+          $('finKicker').textContent = session.id === 'full' ? '20-minute session complete' : 'Quick run complete';
+          $('finTitle').textContent = session.id === 'full' ? 'Home, sweat, home.' : 'You made it across the rug';
+          $('finBosses').textContent = `${sim.bossesBeaten}/${sim.stages.length}`;
           show('finished');
         }, 1400);
         break;

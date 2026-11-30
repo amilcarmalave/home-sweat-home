@@ -39,6 +39,7 @@
     <div class="flash" id="hitFlash"></div>
     <div class="flash danger" id="dangerFlash"></div>
     <div class="flash white" id="beamFlash"></div>
+    <div class="letterbox" id="letterbox" hidden><i></i><i></i></div>
 
     <section class="screen" id="startScreen">
       <div class="card">
@@ -49,7 +50,8 @@
           <button class="who" data-look="man" aria-pressed="true"><i style="background: #2f6fb0"></i>Runner 1<small>blue tee</small></button>
           <button class="who" data-look="woman" aria-pressed="false"><i style="background: #e8664f"></i>Runner 2<small>coral tank</small></button>
         </div>
-        <button class="go" id="startBtn">Start run</button>
+        <button class="go" id="fullBtn">20-minute session<small>warm-up · street · living room · downtown · kitchen · home · cool-down</small></button>
+        <button class="ghost" id="startBtn">Quick run · about 6 min</button>
         <div class="controls">
           <div><b>Keyboard</b> ← → / A D lanes · ↑ W Space jump · ↓ S crouch · Shift boost / arms up · hold R run in place · P / Esc pause · M music</div>
           <div><b>Phone</b> swipe ← → lanes · swipe ↑ jump · swipe ↓ crouch (hold to keep low) · tap boost / arms up</div>
@@ -70,8 +72,8 @@
 
     <section class="screen" id="finishScreen" hidden>
       <div class="card small">
-        <p class="eyebrow">Street and living room cleared</p>
-        <h2>You made it across the rug</h2>
+        <p class="eyebrow" id="finKicker">Run complete</p>
+        <h2 id="finTitle">You made it across the rug</h2>
         <dl class="stats">
           <div><dt>Score</dt><dd id="finScore">0</dd></div>
           <div><dt>Best</dt><dd id="finBest">0</dd></div>
@@ -79,6 +81,8 @@
           <div><dt>Best combo</dt><dd id="finCombo">0</dd></div>
           <div><dt>Close calls</dt><dd id="finClose">0</dd></div>
           <div><dt>Times caught</dt><dd id="finCaught">0</dd></div>
+          <div><dt>Time</dt><dd id="finTime">0:00</dd></div>
+          <div><dt>Distance</dt><dd id="finDist">0 m</dd></div>
           <div><dt>Bosses beaten</dt><dd id="finBosses">0/2</dd></div>
         </dl>
         <button class="go" id="againBtn">Run again</button>

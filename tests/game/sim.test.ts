@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { ActionFrame, GameAction } from '../../src/input/actions';
-import { SalesmanBoss, SmartTvBoss } from '../../src/game/boss';
+import { SalesmanBoss, ScreenBoss } from '../../src/game/boss';
 import { KINDS, LANE_W, STAGES, beatLen, buildTrack, kindOf, type KindId, type Lane, type Section, type SectionBuilder, type StageDef } from '../../src/game/content';
 import { RunnerSim, TUNE, type GameEvent } from '../../src/game/sim';
 
@@ -191,11 +191,11 @@ describe('RunnerSim', () => {
     expect(sim.speed).toBeLessThanOrEqual(12 * (1 + TUNE.effortSpeed) + 1e-6);
   });
 
-  test('the pace builds over the session and caps at minute 12', () => {
+  test('the pace builds over the session and caps at minute 10', () => {
     const sim = start(oneStage(null));
     expect(sim.paceMult).toBeCloseTo(1, 1);
     sim.runTime = 6 * 60;
-    expect(sim.paceMult).toBeCloseTo(1.15, 2);
+    expect(sim.paceMult).toBeCloseTo(1.12, 2);
     sim.runTime = 20 * 60;
     expect(sim.paceMult).toBeCloseTo(1 + TUNE.paceCap, 5);
   });
@@ -277,15 +277,14 @@ describe('bosses', () => {
     expect(ev.filter((e) => e.type === 'bossHit').length).toBe(3);
   });
 
-  test('the Smart TV: arms up only counts during Skip Intro', () => {
-    const sim = start(oneStage(null, { boss: 'tv', bossBeats: 120, setting: 'indoor' }));
+  test.each(['tv', 'jumbotron', 'fridge', 'bills'] as const)('screen boss %s: arms up only counts in its window', (kind) => {
+    const sim = start(oneStage(null, { boss: kind, bossBeats: 150, setting: 'indoor' }));
     runUntil(sim, sim.track.bossStart + 1);
-    const tv = sim.boss as SmartTvBoss;
-    expect(tv).toBeInstanceOf(SmartTvBoss);
-    expect(tv.onBoost(sim)).toBe(false);
-    runUntil(sim, sim.track.length, (s) => frame(tv.state === 'skip' && tv.t > 0.3 ? ['boost'] : []));
-    expect(tv.won).toBe(true);
-    expect(sim.dyn.length + sim.track.obstacles.length).toBeGreaterThanOrEqual(0);
+    const b = sim.boss as ScreenBoss;
+    expect(b).toBeInstanceOf(ScreenBoss);
+    expect(b.onBoost(sim)).toBe(false);
+    runUntil(sim, sim.track.length, () => frame(b.state === 'skip' && b.t > 0.3 ? ['boost'] : []));
+    expect(b.won).toBe(true);
   });
 });
 

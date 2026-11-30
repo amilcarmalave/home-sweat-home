@@ -440,8 +440,207 @@ function makeSurface(kind: KindId, len: number): THREE.Object3D | null {
   return null;
 }
 
+/** Downtown, Kitchen and boss-projectile meshes. Same conventions as makeObstacle. */
+function makeExtra(kind: KindId, len: number): THREE.Object3D | null {
+  const g = new THREE.Group();
+  const glow = (t: THREE.Texture) => std('#fff', 0.4, { map: t, emissive: '#ffffff', emissiveMap: t, emissiveIntensity: 0.8 });
+  const edge = std('#ddd');
+  const panel = (w: number, h: number, t: THREE.Texture, y: number, d = 0.1) => box(w, h, d, [edge, edge, edge, edge, glow(t), edge], 0, y, -0.15);
+  switch (kind) {
+    case 'billboard': {
+      const t = once('billboard', () => tex.sign(['50% OFF*', '*of nothing', 'TODAY ONLY · EVERY DAY'], '#ffd23f', '#c0262d', 512, 320, true));
+      const p = panel(2.0, 1.3, t, 1.15 + 0.65 + 0.05);
+      p.userData.flutter = true;
+      g.add(p);
+      g.add(box(0.08, 1.2, 0.08, std('#333', 0.4, { metalness: 0.6 }), 0, 2.4 + 0.6, -0.15, false));
+      return g;
+    }
+    case 'march': {
+      const p = makePerson({ top: ['#3db6e8', '#e8664f', '#7dd36b'][(Math.random() * 3) | 0], legs: '#333' });
+      p.position.z = -0.4;
+      const sign = once('wifi', () => tex.sign(['FREE', 'WI-FI', 'NOW'], '#ffffff', '#1e5aa8', 256, 256));
+      const board = box(0.7, 0.6, 0.03, [edge, edge, edge, edge, std('#fff', 0.7, { map: sign }), edge], 0, 2.35, 0.1);
+      const stick = box(0.04, 0.9, 0.04, std('#8a5a2b', 0.8), 0, 1.75, 0.1, false);
+      p.add(board, stick);
+      g.add(p);
+      g.userData.person = p;
+      return g;
+    }
+    case 'hydrant': {
+      const red = std('#c62828', 0.4);
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.65, 16), red);
+      body.position.set(0, 0.33, -0.3);
+      body.castShadow = true;
+      const capTop = new THREE.Mesh(new THREE.SphereGeometry(0.22, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), red);
+      capTop.position.set(0, 0.65, -0.3);
+      const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.6, 10), red);
+      nozzle.rotation.z = Math.PI / 2;
+      nozzle.position.set(0, 0.45, -0.3);
+      g.add(body, capTop, nozzle);
+      return g;
+    }
+    case 'scaffold': {
+      const pipe = std('#9aa3ab', 0.35, { metalness: 0.8 });
+      g.add(box(2.1, 0.12, len, std('#b88a55', 0.8), 0, 2.84, -len / 2));
+      for (let z = 0.2; z <= len - 0.1; z += 2.4) for (const x of [-1.0, 1.0]) g.add(box(0.08, 2.9, 0.08, pipe, x, 1.45, -z));
+      for (const x of [-1.0, 1.0]) g.add(box(0.06, 0.06, len, pipe, x, 1.4, -len / 2, false), box(0.06, 0.06, len, pipe, x, 3.6, -len / 2, false));
+      const net = once('net', () => tex.sign(['WE’RE BUILDING', 'SOMETHING (?)'], '#2f7d46', '#e9f2e9', 512, 160));
+      const n = new THREE.Mesh(new THREE.PlaneGeometry(len, 0.9), std('#fff', 0.8, { map: net, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }));
+      n.rotation.y = Math.PI / 2;
+      n.position.set(1.02, 3.2, -len / 2);
+      g.add(n);
+      return g;
+    }
+    case 'newsstand': {
+      const t = once('news', () => tex.sign(['NEWS', 'it’s all bad'], '#1e5aa8', '#ffffff', 256, 160));
+      g.add(rbox(1.9, 1.45, len, 0.08, std('#2e6fb5', 0.5), 0, 0.725, -len / 2));
+      g.add(box(1.9, 0.5, 0.04, [edge, edge, edge, edge, std('#fff', 0.6, { map: t }), edge], 0, 1.0, 0.02, false));
+      return g;
+    }
+    case 'pricetag':
+    case 'pricetagHi': {
+      const hi = kind === 'pricetagHi';
+      const h = hi ? 2.9 : 1.45;
+      const t = once(kind, () => tex.sign([hi ? '$7.99' : '$4.99', hi ? 'was $2.99' : 'was $3.99'], '#fff6c8', '#c0262d', 384, 256));
+      g.add(box(1.9, 0.1, len, std('#fff6c8', 0.7), 0, h - 0.05, -len / 2));
+      g.add(box(1.9, 0.9, 0.05, [edge, edge, edge, edge, std('#fff', 0.7, { map: t }), edge], 0, h - 0.5, 0.01));
+      g.add(box(0.12, h, 0.12, std('#d8d4c8', 0.4, { metalness: 0.5 }), 0, h / 2, -len / 2));
+      return g;
+    }
+    case 'cereal': {
+      const t = once('cereal', () => tex.sign(['CRUNCH-O’S', 'NEW! 30% AIR', 'same great box'], '#f2b632', '#7a2e24', 384, 512));
+      g.add(box(1.9, 3.4, len, [std('#f2b632', 0.7), std('#f2b632', 0.7), std('#e9e4da', 0.8), std('#e9e4da', 0.8), std('#fff', 0.7, { map: t }), std('#f2b632', 0.7)], 0, 1.7, -len / 2));
+      return g;
+    }
+    case 'spoon': {
+      const steel = std('#d9dde0', 0.15, { metalness: 1 });
+      const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.7, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), steel);
+      bowl.scale.set(1.1, 0.5, 0.75);
+      bowl.rotation.x = Math.PI;
+      bowl.position.set(0, 0.36, -0.8);
+      const handle = box(0.22, 0.08, 2.4, steel, 0.9, 0.12, -0.8, false);
+      handle.rotation.y = 1.3;
+      g.add(bowl, handle);
+      return g;
+    }
+    case 'checkout': {
+      const t = once('checkout', () => tex.sign(['UNEXPECTED ITEM', 'IN RUNNING AREA'], '#103a2a', '#7dffa0', 512, 256));
+      g.add(rbox(1.8, 1.3, len, 0.1, std('#e9e4da', 0.6), 0, 0.65, -len / 2));
+      const scr = box(1.2, 0.8, 0.08, [edge, edge, edge, edge, glow(t), edge], 0, 1.75, -len / 2);
+      scr.rotation.x = -0.25;
+      g.add(scr, box(0.1, 0.5, 0.1, edge, 0, 1.4, -len / 2, false));
+      return g;
+    }
+    case 'toaster': {
+      const chrome = std('#dfe3e6', 0.12, { metalness: 1 });
+      g.add(rbox(2.0, 2.9, len, 0.35, chrome, 0, 1.45, -len / 2));
+      for (const z of [-len * 0.3, -len * 0.7]) g.add(box(1.2, 0.05, 0.35, std('#222', 0.6), 0, 2.91, z, false));
+      g.add(box(0.15, 0.4, 0.3, std('#222', 0.5), 1.05, 2.1, -len / 2, false));
+      return g;
+    }
+    case 'coupon': {
+      const t = once('coupon', () => tex.sign(['CLIP ME!', '5¢ OFF', 'expires yesterday'], '#ffffff', '#1e7f55', 512, 320, true));
+      const p = panel(1.95, 1.3, t, 1.84, 0.04);
+      p.userData.bob = 1.84;
+      g.add(p);
+      return g;
+    }
+    case 'icewall':
+    case 'latefee': {
+      const ice = kind === 'icewall';
+      const t = ice ? null : once('latefee', () => tex.sign(['LATE FEE', '$35.00', 'non-negotiable'], '#f3ead6', '#c0262d', 384, 512));
+      const mat = ice
+        ? new THREE.MeshPhysicalMaterial({ color: '#bfe8ff', roughness: 0.05, transmission: 0.6, transparent: true, opacity: 0.8 })
+        : std('#fff', 0.7, { map: t! });
+      g.add(box(1.8, 2.5, 0.4, mat, 0, 1.3, -0.2));
+      return g;
+    }
+    case 'icecube':
+    case 'envelope': {
+      const ice = kind === 'icecube';
+      const mat = ice
+        ? new THREE.MeshPhysicalMaterial({ color: '#d8f3ff', roughness: 0.05, transmission: 0.7, transparent: true, opacity: 0.85 })
+        : std('#f3ead6', 0.8);
+      if (ice) for (const x of [-0.55, 0.55]) g.add(rbox(0.7, 0.6, 0.6, 0.1, mat, x, 0.3, -0.3));
+      else g.add(box(1.9, 0.5, 0.4, mat, 0, 0.25, -0.2), box(1.9, 0.08, 0.42, std('#c0262d', 0.6), 0, 0.42, -0.2, false));
+      return g;
+    }
+    case 'frost':
+    case 'invoice': {
+      const ice = kind === 'frost';
+      const t = once(kind, () => tex.sign([ice ? '❄ FROST ❄' : 'INVOICE #4417'], ice ? '#cfefff' : '#fffdf5', ice ? '#2f6fb0' : '#1a2230', 512, 96));
+      const p = box(2.0, 0.5, 0.06, [edge, edge, edge, edge, glow(t), edge], 0, 1.35, -0.15);
+      p.userData.bob = 1.35;
+      g.add(p);
+      return g;
+    }
+  }
+  return null;
+}
+
+/** The pet door at the end of a room: run through and you're full size again. */
+export function makePetDoor(): THREE.Group {
+  const g = new THREE.Group();
+  const wall = std('#d9cdb0', 0.9);
+  g.add(box(100, 75, 1, wall, 0, 37.5, -0.5, false));
+  // A 7 m wide flap opening (a real 23 cm pet door at 1/30 scale), frame, and the flap itself.
+  const frame = std('#f4efe6', 0.5);
+  g.add(box(8.4, 0.6, 1.4, frame, 0, 7.3, -0.5, false), box(0.6, 7.6, 1.4, frame, -4.2, 3.8, -0.5, false), box(0.6, 7.6, 1.4, frame, 4.2, 3.8, -0.5, false));
+  const flap = new THREE.Mesh(
+    new THREE.PlaneGeometry(7.8, 7),
+    new THREE.MeshPhysicalMaterial({ color: '#c9b78f', roughness: 0.3, transmission: 0.3, transparent: true, opacity: 0.75, side: THREE.DoubleSide }),
+  );
+  flap.geometry.translate(0, -3.5, 0);
+  flap.position.set(0, 7.0, -0.4);
+  g.add(flap);
+  g.userData.flap = flap;
+  // Daylight on the other side.
+  const glowPlane = new THREE.Mesh(new THREE.PlaneGeometry(7.8, 7), new THREE.MeshBasicMaterial({ color: '#fff6dc' }));
+  glowPlane.position.set(0, 3.5, -1.3);
+  g.add(glowPlane);
+  return g;
+}
+
+/** Boss bodies for the screen bosses other than the Smart TV. */
+export function makeScreenBossBody(kind: 'jumbotron' | 'fridge' | 'bills', screen: TvScreen): THREE.Group {
+  const g = new THREE.Group();
+  const scr = (w: number, h: number, y: number, z: number) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), std('#fff', 0.2, { map: screen.texture, emissive: '#ffffff', emissiveMap: screen.texture, emissiveIntensity: 1 }));
+    m.position.set(0, y, z);
+    return m;
+  };
+  if (kind === 'jumbotron') {
+    // A building-sized screen on a steel frame, straddling the street.
+    const steel = std('#3a3f45', 0.4, { metalness: 0.7 });
+    g.add(box(22, 12.5, 0.8, std('#111', 0.4), 0, 14, 0), scr(21, 11.8, 14, 0.42));
+    for (const x of [-10, 10]) g.add(box(0.8, 9, 0.8, steel, x, 4.5, 0));
+  } else if (kind === 'fridge') {
+    const white = new THREE.MeshPhysicalMaterial({ color: '#f4f6f7', roughness: 0.2, clearcoat: 1 });
+    g.add(rbox(20, 52, 18, 1.2, white, 0, 26, -9));
+    g.add(box(0.6, 18, 1, std('#c9ced3', 0.2, { metalness: 0.9 }), 8, 30, 0.2), box(0.6, 10, 1, std('#c9ced3', 0.2, { metalness: 0.9 }), 8, 12, 0.2));
+    g.add(box(19.6, 0.4, 0.5, std('#d0d4d8', 0.5), 0, 21, 0.1, false));
+    g.add(scr(8, 4.5, 34, 0.25));
+  } else {
+    // The Bills: a big blue mailbox, flag up, mouth stuffed with envelopes, a screen for a face.
+    const blue = std('#2b4a8a', 0.4, { metalness: 0.3 });
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 14, 32, 1, false, 0, Math.PI), blue);
+    body.rotation.set(Math.PI / 2, 0, Math.PI / 2);
+    body.position.set(0, 10, -7);
+    g.add(body, box(12, 10, 14, blue, 0, 5, -7));
+    g.add(box(1.6, 10, 1.6, std('#333', 0.5), 0, -0.0 + 0, -7, false));
+    g.add(box(0.4, 6, 0.4, std('#c0262d', 0.5), 6.4, 12, -8), box(2.6, 1.6, 0.3, std('#c0262d', 0.5), 7.6, 14.5, -8));
+    for (let i = 0; i < 8; i++) {
+      const e = box(2.4, 0.08, 1.6, std('#f3ead6', 0.8), -3 + i * 0.9, 6 + (i % 3) * 0.4, 0.4, false);
+      e.rotation.z = (i - 4) * 0.12;
+      g.add(e);
+    }
+    g.add(scr(9, 5, 11, 0.25));
+  }
+  return g;
+}
+
 export function makeObstacle(kind: KindId, len: number): THREE.Object3D {
-  const surf = makeSurface(kind, len);
+  const surf = makeSurface(kind, len) ?? makeExtra(kind, len);
   if (surf) return surf;
   const g = new THREE.Group();
   switch (kind) {

@@ -99,6 +99,35 @@ export const KINDS = {
   armrest: { type: 'block', len: 14, top: 2.9, ride: true, bonus: 200, bonusLabel: 'ALONG THE ARMREST', label: 'Sofa armrest' },
   shelf: { type: 'block', len: 8, top: 2.9, roof: true, ride: true, bonus: 100, bonusLabel: 'SHELF RUN', label: 'Low shelf' },
   tightrope: { type: 'low', len: 10, top: 1.45, ride: true, grind: true, label: 'Charger-cable tightrope' },
+  // ----- Downtown: "Ads & crowds" -----
+  billboard: { type: 'high', len: 0.4, bottom: 1.15, label: 'Swinging billboard', clearWord: 'DUCKED THE DEAL' },
+  march: {
+    type: 'block', len: 0.8, top: 2.0, label: 'Free Wi-Fi march',
+    pose: { points: 150, label: 'JOINED THE MARCH', prompt: 'Join the march' },
+    bubble: ['FREE WI-FI NOW!', 'WHAT DO WE WANT?', 'FIVE BARS!', 'WHEN DO WE WANT IT?'],
+  },
+  hydrant: { type: 'low', len: 0.6, top: 0.8, label: 'Fire hydrant' },
+  scaffold: { type: 'block', len: 10, top: 2.9, roof: true, ride: true, bonus: 120, bonusLabel: 'SCAFFOLD RUN', label: 'Scaffolding' },
+  newsstand: { type: 'block', len: 2.5, top: 1.45, ride: true, bonus: 60, bonusLabel: 'NEWSSTAND', label: 'Newsstand' },
+  // ----- Kitchen: "Inflation" -----
+  pricetag: { type: 'block', len: 4, top: 1.45, ride: true, bonus: 80, bonusLabel: 'PRICE CHECK', label: 'Price tag' },
+  pricetagHi: { type: 'block', len: 4, top: 2.9, ride: true, bonus: 150, bonusLabel: 'PRICE HIKE', label: 'Price tag' },
+  cereal: { type: 'block', len: 2.2, top: 3.4, label: 'Shrinkflation cereal', bubble: ['NOW 30% AIR!', 'SAME BOX!', 'NEW SMALLER TASTE!'] },
+  spoon: { type: 'low', len: 1.6, top: 0.45, label: 'Giant spoon', clearWord: 'HOP' },
+  checkout: {
+    type: 'block', len: 1.0, top: 2.2, label: 'Self-checkout',
+    pose: { points: 150, label: 'ITEM REMOVED', prompt: 'Remove the unexpected item' },
+    bubble: ['UNEXPECTED ITEM', 'IN RUNNING AREA', 'PLEASE WAIT FOR ASSISTANCE'],
+  },
+  toaster: { type: 'block', len: 3, top: 2.9, ride: true, bonus: 150, bonusLabel: 'TOASTY', label: 'Toaster' },
+  coupon: { type: 'high', len: 0.3, bottom: 1.1, label: 'Coupon', clearWord: 'CLIPPED' },
+  // ----- Boss projectiles -----
+  icewall: { type: 'block', len: 0.6, top: 2.6, label: 'Ice wall' },
+  icecube: { type: 'low', len: 0.6, top: 0.6, label: 'Ice cube' },
+  frost: { type: 'high', len: 0.3, bottom: 1.05, label: 'Frost bar' },
+  latefee: { type: 'block', len: 0.4, top: 2.6, label: 'Late fee' },
+  envelope: { type: 'low', len: 0.4, top: 0.55, label: 'Envelope' },
+  invoice: { type: 'high', len: 0.3, bottom: 1.05, label: 'Invoice' },
   // ----- Smart TV boss projectiles -----
   trailer: { type: 'block', len: 0.4, top: 2.6, label: 'Autoplay trailer' },
   loadbar: { type: 'low', len: 0.4, top: 0.55, label: 'Loading bar' },
@@ -136,16 +165,27 @@ export interface Section {
   /** Shown as a small banner when the section starts (set pieces only). */
   title?: string;
   beats: number;
+  /** Speed multiplier while in this section (warm-up < 1, cool-down well below). */
+  pace?: number;
   build(s: SectionBuilder): void;
 }
 
 export type StageSetting = 'outdoor' | 'indoor';
-export type BossKind = 'salesman' | 'tv';
+export type BossKind = 'salesman' | 'tv' | 'jumbotron' | 'fridge' | 'bills';
+
+/** Which scenery to build. */
+export type EnvKind = 'residential' | 'downtown' | 'living' | 'kitchen';
 
 export interface StageDef {
   id: string;
   name: string;
   setting: StageSetting;
+  /** Scenery; defaults by setting (residential / living). */
+  env?: EnvKind;
+  /** Low evening sun and street lights on. */
+  dusk?: boolean;
+  /** Banner kicker shown with the stage name. */
+  kicker?: string;
   /** HUD size chip. */
   sizeLabel: string;
   /** m/s at no effort. */
@@ -158,6 +198,8 @@ export interface StageDef {
   boss: BossKind | null;
   /** Length of the boss arena in beats. */
   bossBeats: number;
+  /** Sections after the boss (the cool-down). */
+  after?: Section[];
   /** Name of the rare collectible on this stage. */
   specialName: string;
   specialKind: SpecialKind;
@@ -165,7 +207,25 @@ export interface StageDef {
 
 export const beatLen = (s: StageDef) => (s.baseSpeed * 60) / s.bpm;
 
-const rest = (beats: number, coinLane: Lane = 0): Section => ({
+/** The same section with left and right swapped: a remix that reads as new. */
+export function mirrored(sec: Section, id = `${sec.id}~m`): Section {
+  const flip = (l: Lane) => -l as Lane;
+  return {
+    ...sec,
+    id,
+    build: (s) =>
+      sec.build({
+        ob: (kind, lane, beat, opts) => s.ob(kind, flip(lane), beat, opts && { ...opts, from: opts.from === undefined ? undefined : flip(opts.from) }),
+        chain: (lane, beat, items, opts) => s.chain(flip(lane), beat, items, opts),
+        coins: (lane, beat, count, opts) => s.coins(flip(lane), beat, count, opts),
+        arcOver: (lane, beat, y) => s.arcOver(flip(lane), beat, y),
+        special: (lane, beat, y) => s.special(flip(lane), beat, y),
+        zone: (lane, a, b, kind) => s.zone(flip(lane), a, b, kind),
+      }),
+  };
+}
+
+export const rest = (beats: number, coinLane: Lane = 0): Section => ({
   id: `breather-${beats}`,
   beats,
   build: (s) => s.coins(coinLane, 1, Math.max(0, beats * 2 - 4)),
@@ -173,7 +233,7 @@ const rest = (beats: number, coinLane: Lane = 0): Section => ({
 
 // ---------------------------------------------------------------- Residential
 
-const RESIDENTIAL: Section[] = [
+export const RESIDENTIAL: Section[] = [
   {
     id: 'out-the-door',
     beats: 16,
@@ -408,7 +468,7 @@ const RESIDENTIAL: Section[] = [
 
 // ---------------------------------------------------------------- Living Room
 
-const LIVING: Section[] = [
+export const LIVING: Section[] = [
   {
     id: 'floor-level',
     beats: 14,
@@ -672,6 +732,7 @@ export interface SectionMark {
   id: string;
   title?: string;
   z: number;
+  pace: number;
 }
 
 export interface Track {
@@ -682,8 +743,9 @@ export interface Track {
   specials: PlacedSpecial[];
   zones: Zone[];
   sections: SectionMark[];
-  /** Where the boss arena starts, m. */
+  /** Where the boss arena starts and ends, m. */
   bossStart: number;
+  bossEnd: number;
   /** Stage end, m. */
   length: number;
 }
@@ -724,9 +786,19 @@ export function buildTrack(stage: StageDef): Track {
   const zones: Zone[] = [];
   const sections: SectionMark[] = [];
   let base = stage.runway;
-  for (const sec of stage.sections) {
+  let bossStart = 0;
+  let bossEnd = 0;
+  const all = [...stage.sections, null, ...(stage.after ?? [])];
+  for (const sec of all) {
+    if (!sec) {
+      // The boss arena: clear track sized for the fight.
+      bossStart = base;
+      base += stage.boss ? stage.bossBeats * bl : 0;
+      bossEnd = base;
+      continue;
+    }
     const at = (beat: number) => base + beat * bl;
-    sections.push({ id: sec.id, title: sec.title, z: base });
+    sections.push({ id: sec.id, title: sec.title, z: base, pace: sec.pace ?? 1 });
     sec.build({
       ob: (kind, lane, beat, opts) => obstacles.push(placeObstacle(kind, lane, at(beat), opts)),
       chain: (lane, beat, items, opts = {}) => {
@@ -766,10 +838,9 @@ export function buildTrack(stage: StageDef): Track {
     });
     base += sec.beats * bl;
   }
-  const bossStart = base;
-  const length = base + (stage.boss ? stage.bossBeats * bl : 0) + 20;
+  const length = base + 20;
   obstacles.sort((a, b) => a.z - b.z);
   coins.sort((a, b) => a.z - b.z);
   specials.sort((a, b) => a.z - b.z);
-  return { stage, beatLen: bl, obstacles, coins, specials, zones, sections, bossStart, length };
+  return { stage, beatLen: bl, obstacles, coins, specials, zones, sections, bossStart, bossEnd, length };
 }
