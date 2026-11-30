@@ -804,6 +804,8 @@ export class World {
   private boostGlow: THREE.Mesh;
   private portrait = false;
   private kick = 0;
+  private chevrons: THREE.Mesh[][] = [];
+  private warnUntil = new Map<number, number>();
   private camDip = 0;
   private roll = 0;
   private sky = new Sky();
@@ -859,6 +861,27 @@ export class World {
     this.sun.shadow.normalBias = 0.03;
     this.scene.add(this.hemi, this.sun, this.sun.target, this.ufo, this.sparkles.group);
 
+    // Chevrons that light up in a lane when something is coming down it.
+    const chevShape = new THREE.Shape();
+    chevShape.moveTo(-0.8, 0);
+    chevShape.lineTo(0, 0.7);
+    chevShape.lineTo(0.8, 0);
+    chevShape.lineTo(0.8, -0.35);
+    chevShape.lineTo(0, 0.35);
+    chevShape.lineTo(-0.8, -0.35);
+    chevShape.closePath();
+    const chevGeo = new THREE.ShapeGeometry(chevShape);
+    chevGeo.rotateX(-Math.PI / 2);
+    for (let lane = 0; lane < 3; lane++) {
+      this.chevrons.push(
+        [0, 1, 2].map(() => {
+          const m = new THREE.Mesh(chevGeo, new THREE.MeshBasicMaterial({ color: '#ff5a2a', transparent: true, opacity: 0, depthWrite: false }));
+          m.visible = false;
+          this.scene.add(m);
+          return m;
+        }),
+      );
+    }
     this.runner = makeRunner(look);
     this.scene.add(this.runner.root);
     this.boostGlow = new THREE.Mesh(
@@ -1004,6 +1027,32 @@ export class World {
     this.sparkles.burst(new THREE.Vector3(sim.x, sim.y + 0.05, -sim.d), Math.round(4 + hard * 8), sim.stage.setting === 'outdoor' ? '#d9d2c4' : '#e9dcc0', 2);
   }
 
+  /** Something is coming down this lane: light its chevrons. */
+  warnLane(lane: number) {
+    this.warnUntil.set(lane, this.time + 1.6);
+  }
+
+  /** Lanes with something coming right now (for the HUD). */
+  warnedLanes(): number[] {
+    return [...this.warnUntil].filter(([, t]) => t > this.time).map(([l]) => l);
+  }
+
+  private renderChevrons(sim: RunnerSim) {
+    for (let i = 0; i < 3; i++) {
+      const lane = i - 1;
+      const until = this.warnUntil.get(lane) ?? 0;
+      const on = until > this.time && sim.phase === 'running';
+      this.chevrons[i].forEach((m, k) => {
+        m.visible = on;
+        if (!on) return;
+        // Pointing at you, rippling toward you.
+        m.position.set(lane * LW, sim.groundH + 0.04, -(sim.d + 7 + k * 4));
+        m.scale.setScalar(1.25);
+        (m.material as THREE.MeshBasicMaterial).opacity = 0.55 + 0.45 * Math.max(0, Math.sin(this.time * 14 - k * 1.3));
+      });
+    }
+  }
+
   onBeam() {
     this.beamT = 0;
   }
@@ -1027,8 +1076,29 @@ export class World {
     const d = sim.d;
     const indoor = sim.stage.setting === 'indoor';
     const consider = (o: PlacedObstacle) => {
-      if (o.z + o.len < d - VIEW_BEHIND || o.z > d + VIEW_AHEAD || this.live.has(o.id)) return;
-      this.addLive(o.id, makeObstacle(o.kind, o.len), 'obstacle', o);
+      if (o.z + o.len < d - VIEW_BEHIND || o.z > d + VIEW_AHEAD + 40 || this.live.has(o.id)) return;
+      const obj = makeObstacle(o.kind, o.len);
+      if (o.vz < 0 && o.def.vehicle) {
+        // Oncoming: turn it round to face you, headlights on.
+        const inner = new THREE.Group();
+        inner.add(...obj.children);
+        inner.rotation.y = Math.PI;
+        inner.position.z = -o.len;
+        obj.add(inner);
+        const lamp = new THREE.MeshBasicMaterial({ color: '#fff7d6' });
+        const beam = new THREE.MeshBasicMaterial({ color: '#fff2b0', transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false });
+        for (const x of [-0.7, 0.7]) {
+          const l = new THREE.Mesh(new THREE.CircleGeometry(0.17, 16), lamp);
+          l.position.set(x, 0.75, 0.05);
+          obj.add(l);
+        }
+        const cone = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 9), beam);
+        cone.rotation.x = -Math.PI / 2;
+        cone.position.set(0, 0.03, 4.6);
+        obj.add(cone);
+        obj.userData.headBeam = beam;
+      }
+      this.addLive(o.id, obj, 'obstacle', o);
     };
     for (const o of sim.track.obstacles) {
       if (o.z > d + VIEW_AHEAD) break;
@@ -1086,6 +1156,14 @@ export class World {
   private animateObstacle(l: Live, o: PlacedObstacle, gap: number, dt: number) {
     const t = this.time;
     const u = l.obj.userData;
+    if (u.headBeam) (u.headBeam as THREE.MeshBasicMaterial).opacity = o.warned ? 0.2 + 0.18 * (Math.sin(t * 22) > 0 ? 1 : 0) : 0.18;
+    if (u.roll) (u.roll as THREE.Object3D).rotation.x += (o.vz * dt) / ((u.roll as THREE.Object3D).userData.roller ?? 0.4);
+    if (u.drone) {
+      const dr = u.drone as THREE.Group;
+      dr.position.y = 1.8 + Math.sin(t * 5 + o.id) * 0.06;
+      for (const r of dr.userData.rotors as THREE.Mesh[]) r.rotation.y += dt * 40;
+    }
+    if (u.key) (u.key as THREE.Mesh).rotation.z += dt * 8;
     l.obj.traverse((m) => {
       if (m.userData.flutter) m.rotation.x = Math.sin(t * 3 + o.z) * 0.12;
       if (m.userData.bob) m.position.y = m.userData.bob + Math.sin(t * 2.4 + o.z) * 0.06;
@@ -1236,6 +1314,7 @@ export class World {
     }
     this.renderBosses(sim);
     this.renderChaser(sim, paused ? 0 : dt);
+    this.renderChevrons(sim);
     const d = sim.d;
 
     // Runner.

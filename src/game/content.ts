@@ -28,6 +28,10 @@ export interface ObstacleKind {
   bottom?: number;
   /** Can be stood on and ridden. */
   ride?: boolean;
+  /** A vehicle: faces you and gets headlights when it drives at you. */
+  vehicle?: boolean;
+  /** Rolls as it moves (carts, bins, oranges). */
+  rolls?: boolean;
   /** Slopes from the floor (its base) up to `top` along its length: run up it, never a hit. */
   ramp?: boolean;
   /** Up in the air (carport, shelf): stand on top or run underneath, never a hit. */
@@ -55,8 +59,8 @@ export interface ObstacleKind {
 
 export const KINDS = {
   // ----- Residential Street: "Visitors" -----
-  van: { type: 'block', len: 6.5, top: 1.45, ride: true, bonus: 250, bonusLabel: 'ROOF RIDE', slowmo: true, label: 'Double-parked van' },
-  car: { type: 'block', len: 4.2, top: 1.1, ride: true, bonus: 60, bonusLabel: 'HOOD HOP', label: 'Parked hatchback' },
+  van: { type: 'block', vehicle: true, len: 6.5, top: 1.45, ride: true, bonus: 250, bonusLabel: 'ROOF RIDE', slowmo: true, label: 'Double-parked van' },
+  car: { type: 'block', vehicle: true, len: 4.2, top: 1.1, ride: true, bonus: 60, bonusLabel: 'HOOD HOP', label: 'Parked hatchback' },
   boxes: { type: 'low', len: 1.1, top: 0.75, label: 'Package pile', clearWord: 'HOP' },
   bins: { type: 'low', len: 0.9, top: 0.95, label: 'Recycling bins' },
   note: { type: 'high', len: 0.35, bottom: 1.15, label: '"Sorry we missed you"' },
@@ -78,8 +82,8 @@ export const KINDS = {
   sprinkler: { type: 'high', len: 0.6, bottom: 1.0, label: 'Lawn sprinkler', clearWord: 'STAYED DRY' },
   brochure: { type: 'low', len: 0.7, top: 0.55, label: 'Brochure stack' },
   // Platforms, ramps and rails: the second and third height (≈ 1.45 m and 2.9 m).
-  bus: { type: 'block', len: 12, top: 2.9, ride: true, bonus: 300, bonusLabel: 'TOP DECK', label: 'City bus' },
-  truck: { type: 'block', len: 7.5, top: 2.9, ride: true, bonus: 120, bonusLabel: 'MOVING DAY', label: 'Box truck' },
+  bus: { type: 'block', vehicle: true, len: 12, top: 2.9, ride: true, bonus: 300, bonusLabel: 'TOP DECK', label: 'City bus' },
+  truck: { type: 'block', vehicle: true, len: 7.5, top: 2.9, ride: true, bonus: 120, bonusLabel: 'MOVING DAY', label: 'Box truck' },
   ramp: { type: 'block', len: 7, top: 1.45, ramp: true, label: 'Plank ramp' },
   rampHi: { type: 'block', len: 10, top: 2.9, ramp: true, label: 'Loading ramp' },
   stairs: { type: 'block', len: 6, top: 2.9, ramp: true, label: 'Porch stairs' },
@@ -121,6 +125,13 @@ export const KINDS = {
   },
   toaster: { type: 'block', len: 3, top: 2.9, ride: true, bonus: 150, bonusLabel: 'TOASTY', label: 'Toaster' },
   coupon: { type: 'high', len: 0.3, bottom: 1.1, label: 'Coupon', clearWord: 'CLIPPED' },
+  // ----- Things that come at you (placed with mover(): they arrive on the beat) -----
+  cart: { type: 'low', rolls: true, len: 1.3, top: 1.0, label: 'Runaway shopping cart', clearWord: 'CART JUMPED' },
+  rollbin: { type: 'low', rolls: true, len: 0.9, top: 0.95, label: 'Rolling bin' },
+  drone: { type: 'high', len: 0.8, bottom: 1.15, label: 'Delivery drone', clearWord: 'DUCKED THE DRONE' },
+  toycar: { type: 'low', len: 1.4, top: 0.6, label: 'Wind-up toy car' },
+  orange: { type: 'low', rolls: true, len: 0.9, top: 0.85, label: 'Rolling orange' },
+  rccar: { type: 'low', len: 1.6, top: 0.55, label: 'RC car', clearWord: 'HOPPED IT' },
   // ----- Boss projectiles -----
   icewall: { type: 'block', len: 0.6, top: 2.6, label: 'Ice wall' },
   icecube: { type: 'low', len: 0.6, top: 0.6, label: 'Ice cube' },
@@ -145,6 +156,12 @@ export type SpecialKind = 'parcel' | 'sock';
 export interface SectionBuilder {
   /** Place an obstacle at a beat (its near edge reaches you on that beat). `y` raises it onto a platform. */
   ob(kind: KindId, lane: Lane, beat: number, opts?: { from?: Lane; len?: number; y?: number }): void;
+  /**
+   * Something moving along the lane at `vz` m/s (negative = coming at you). It is timed so
+   * it reaches the runner exactly on `beat`, whatever their speed, and it is announced
+   * (headlights, horn, lane chevrons) about 1.6 s before it arrives.
+   */
+  mover(kind: KindId, lane: Lane, beat: number, vz: number): void;
   /**
    * Pieces end to end in one lane from `beat`: kinds, or numbers for gaps in metres.
    * Puts coins along the top of every platform, ramp and rail. Returns the end beat.
@@ -217,6 +234,7 @@ export function mirrored(sec: Section, id = `${sec.id}~m`): Section {
       sec.build({
         ob: (kind, lane, beat, opts) => s.ob(kind, flip(lane), beat, opts && { ...opts, from: opts.from === undefined ? undefined : flip(opts.from) }),
         chain: (lane, beat, items, opts) => s.chain(flip(lane), beat, items, opts),
+        mover: (kind, lane, beat, vz) => s.mover(kind, flip(lane), beat, vz),
         coins: (lane, beat, count, opts) => s.coins(flip(lane), beat, count, opts),
         arcOver: (lane, beat, y) => s.arcOver(flip(lane), beat, y),
         special: (lane, beat, y) => s.special(flip(lane), beat, y),
@@ -274,6 +292,37 @@ export const RESIDENTIAL: Section[] = [
       s.ob('note', 0, 11);
       s.ob('note', 1, 11);
       s.coins(0, 10, 4, { y: -0.35 });
+    },
+  },
+  {
+    id: 'two-way',
+    title: 'Two-way street',
+    beats: 18,
+    build: (s) => {
+      // Oncoming traffic: read the headlights, step out of the lane (or hop a car's roof).
+      s.mover('car', 0, 4, -9);
+      s.coins(-1, 2, 5);
+      s.mover('van', 1, 8, -8);
+      s.mover('car', -1, 11, -10);
+      s.coins(0, 9, 5);
+      s.mover('car', 0, 14, -9);
+      s.mover('car', 1, 14, -9);
+      s.coins(-1, 13, 4);
+    },
+  },
+  {
+    id: 'runaway',
+    title: 'Runaway cart!',
+    beats: 16,
+    build: (s) => {
+      s.mover('cart', 0, 4, -7);
+      s.arcOver(0, 4);
+      s.mover('rollbin', -1, 7, -6);
+      s.mover('rollbin', 1, 7, -6);
+      s.coins(0, 6, 3);
+      s.mover('cart', 1, 11, -8);
+      s.mover('car', -1, 12, -9);
+      s.coins(0, 10, 6);
     },
   },
   {
@@ -551,6 +600,21 @@ export const LIVING: Section[] = [
     },
   },
   {
+    id: 'toy-race',
+    title: 'Toy race',
+    beats: 16,
+    build: (s) => {
+      s.mover('toycar', 0, 4, -9);
+      s.arcOver(0, 4);
+      s.mover('rccar', 1, 7, -12);
+      s.mover('toycar', -1, 9, -9);
+      s.coins(1, 9, 4);
+      s.mover('rccar', 0, 12, -12);
+      s.mover('rccar', 1, 12, -12);
+      s.coins(-1, 11, 4);
+    },
+  },
+  {
     id: 'armrest',
     title: 'Along the armrest',
     beats: 16,
@@ -694,6 +758,10 @@ export interface PlacedObstacle {
   x: number;
   /** Height of whatever it stands on (0 = floor), m. */
   base: number;
+  /** For movers: where (track z) it meets the runner. */
+  meet?: number;
+  /** A warning was given for it. */
+  warned?: boolean;
   /** World speed along the track, m/s (boss projectiles come at you: < 0). */
   vz: number;
   def: ObstacleKind;
@@ -739,6 +807,8 @@ export interface Track {
   stage: StageDef;
   beatLen: number;
   obstacles: PlacedObstacle[];
+  /** Movers not yet on the road, sorted by meeting point. */
+  movers: PlacedObstacle[];
   coins: PlacedCoin[];
   specials: PlacedSpecial[];
   zones: Zone[];
@@ -781,6 +851,7 @@ export const LANE_W = 2.1;
 export function buildTrack(stage: StageDef): Track {
   const bl = beatLen(stage);
   const obstacles: PlacedObstacle[] = [];
+  const movers: PlacedObstacle[] = [];
   const coins: PlacedCoin[] = [];
   const specials: PlacedSpecial[] = [];
   const zones: Zone[] = [];
@@ -801,6 +872,11 @@ export function buildTrack(stage: StageDef): Track {
     sections.push({ id: sec.id, title: sec.title, z: base, pace: sec.pace ?? 1 });
     sec.build({
       ob: (kind, lane, beat, opts) => obstacles.push(placeObstacle(kind, lane, at(beat), opts)),
+      mover: (kind, lane, beat, vz) => {
+        const o = placeObstacle(kind, lane, at(beat), { vz });
+        o.meet = at(beat);
+        movers.push(o);
+      },
       chain: (lane, beat, items, opts = {}) => {
         let z = at(beat);
         for (const it of items) {
@@ -840,7 +916,8 @@ export function buildTrack(stage: StageDef): Track {
   }
   const length = base + 20;
   obstacles.sort((a, b) => a.z - b.z);
+  movers.sort((a, b) => a.meet! - b.meet!);
   coins.sort((a, b) => a.z - b.z);
   specials.sort((a, b) => a.z - b.z);
-  return { stage, beatLen: bl, obstacles, coins, specials, zones, sections, bossStart, bossEnd, length };
+  return { stage, beatLen: bl, obstacles, movers, coins, specials, zones, sections, bossStart, bossEnd, length };
 }

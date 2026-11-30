@@ -123,6 +123,38 @@ const DOWNTOWN: Section[] = [
     },
   },
   {
+    id: 'rush-traffic',
+    title: 'Oncoming traffic',
+    beats: 18,
+    build: (s) => {
+      s.mover('car', 0, 3, -11);
+      s.mover('bus', 1, 6, -8);
+      s.coins(-1, 2, 6);
+      s.mover('car', -1, 9, -11);
+      s.mover('car', 0, 11, -10);
+      s.coins(1, 10, 4);
+      s.mover('van', 1, 14, -9);
+      s.mover('car', -1, 15, -11);
+      s.coins(0, 13, 6);
+    },
+  },
+  {
+    id: 'drones',
+    title: 'Same-hour delivery',
+    beats: 16,
+    build: (s) => {
+      // Drones at head height: duck. Then one low cart to jump.
+      s.mover('drone', 0, 4, -8);
+      s.mover('drone', 1, 4, -8);
+      s.coins(-1, 2, 5);
+      s.mover('drone', -1, 8, -9);
+      s.mover('drone', 0, 8, -9);
+      s.coins(1, 7, 4);
+      s.mover('cart', 1, 12, -8);
+      s.mover('drone', 0, 12, -8);
+    },
+  },
+  {
     id: 'wifi-march',
     title: 'FREE WI-FI NOW',
     beats: 18,
@@ -220,6 +252,21 @@ const KITCHEN: Section[] = [
       s.ob('coupon', -1, 5);
       s.ob('coupon', 1, 9);
       s.coins(-1, 7, 6);
+    },
+  },
+  {
+    id: 'orange-roll',
+    title: 'Fruit bowl spill',
+    beats: 16,
+    build: (s) => {
+      s.mover('orange', 0, 3, -6);
+      s.mover('orange', -1, 5, -7);
+      s.mover('orange', 1, 6, -6);
+      s.coins(0, 5, 4);
+      s.mover('orange', 0, 9, -8);
+      s.mover('orange', 1, 9, -8);
+      s.mover('toycar', -1, 12, -10);
+      s.coins(1, 11, 5);
     },
   },
   {

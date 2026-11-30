@@ -352,6 +352,8 @@ function renderHud() {
     el.bossHp.innerHTML = Array.from({ length: b.maxHp }, (_, i) => `<i class="${i < b.hp ? 'on' : ''}"></i>`).join('');
   }
   renderBubbles();
+  const warned = world.warnedLanes();
+  $('laneWarn').querySelectorAll('i').forEach((el2, i) => el2.classList.toggle('on', warned.includes(i - 1)));
 }
 
 function renderDev(dt: number) {
@@ -469,6 +471,10 @@ function feedback(events: GameEvent[]) {
         break;
       case 'jump':
         sfx.jump();
+        break;
+      case 'incoming':
+        world.warnLane(e.lane);
+        if (Math.abs(e.lane - sim.lane) <= 1) sfx.horn(sim.stage.setting === 'indoor');
         break;
       case 'land':
         world.onLand(sim, e.vy);

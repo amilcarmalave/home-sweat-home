@@ -545,6 +545,84 @@ function makeExtra(kind: KindId, len: number): THREE.Object3D | null {
       g.add(p);
       return g;
     }
+    case 'cart': {
+      // Wire shopping cart: basket, handle, four castors. Rolls at you.
+      const wire = std('#c9ced3', 0.3, { metalness: 0.9 });
+      const red = std('#c0392b', 0.5);
+      const basket = new THREE.Group();
+      basket.position.set(0, 0.55, -0.65);
+      basket.add(box(1.1, 0.04, 1.2, wire, 0, 0, 0), box(1.1, 0.5, 0.04, wire, 0, 0.25, 0.6), box(1.1, 0.5, 0.04, wire, 0, 0.25, -0.6));
+      for (const x of [-0.55, 0.55]) basket.add(box(0.04, 0.5, 1.2, wire, x, 0.25, 0));
+      for (let z = -0.45; z <= 0.45; z += 0.3) basket.add(box(1.1, 0.02, 0.02, wire, 0, 0.42, z, false));
+      g.add(basket, box(1.2, 0.08, 0.08, red, 0, 1.0, 0.0));
+      for (const x of [-0.45, 0.45]) for (const z of [-0.2, -1.1]) {
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.06, 10), M.tire);
+        w.rotation.z = Math.PI / 2;
+        w.position.set(x, 0.1, z);
+        g.add(w);
+      }
+      return g;
+    }
+    case 'rollbin': {
+      const r = new THREE.Group();
+      r.position.set(0, 0.45, -0.45);
+      const can = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.38, 1.6, 18), M.binBlue);
+      can.rotation.z = Math.PI / 2;
+      can.castShadow = true;
+      r.add(can, box(0.06, 0.86, 0.86, M.binLid, 0.82, 0, 0, false));
+      r.userData.roller = 0.45;
+      g.add(r);
+      g.userData.roll = r;
+      return g;
+    }
+    case 'orange': {
+      const r = new THREE.Mesh(new THREE.SphereGeometry(0.42, 20, 14), std('#f39c12', 0.6));
+      r.position.set(0, 0.42, -0.45);
+      r.castShadow = true;
+      r.add(box(0.06, 0.12, 0.06, std('#3a7d3a', 0.6), 0, 0.42, 0, false));
+      r.userData.roller = 0.42;
+      g.add(r);
+      g.userData.roll = r;
+      return g;
+    }
+    case 'drone': {
+      const d = new THREE.Group();
+      d.position.set(0, 1.8, -0.4);
+      d.add(box(0.7, 0.18, 0.7, std('#2b2f36', 0.4), 0, 0, 0));
+      const rotors: THREE.Mesh[] = [];
+      for (const x of [-0.5, 0.5]) for (const z of [-0.5, 0.5]) {
+        d.add(box(0.05, 0.05, 0.05, std('#111'), x, 0.1, z, false));
+        const r = box(0.6, 0.01, 0.06, std('#999', 0.4), x, 0.14, z, false);
+        rotors.push(r);
+        d.add(r);
+      }
+      d.add(box(0.5, 0.4, 0.5, M.cardboard, 0, -0.32, 0));
+      d.add(box(0.12, 0.08, 0.04, std('#f33', 0.3, { emissive: '#ff2020', emissiveIntensity: 2 }), 0, 0, 0.36, false));
+      d.userData.rotors = rotors;
+      g.add(d);
+      g.userData.drone = d;
+      return g;
+    }
+    case 'toycar':
+    case 'rccar': {
+      const toy = kind === 'toycar';
+      const body = std(toy ? '#e74c3c' : '#2ecc71', 0.3, { metalness: 0.3 });
+      g.add(rbox(1.3, 0.38, len, 0.15, body, 0, 0.3, -len / 2));
+      g.add(rbox(0.9, 0.22, len * 0.45, 0.1, toy ? std('#f5d76e', 0.4) : M.glass, 0, 0.58, -len * 0.55));
+      for (const z of [-0.3, -(len - 0.3)]) for (const x of [-0.6, 0.6]) {
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.12, 12), M.tire);
+        w.rotation.z = Math.PI / 2;
+        w.position.set(x, 0.15, z);
+        g.add(w);
+      }
+      if (toy) {
+        const key = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.04, 6, 12), std('#c9a24a', 0.3, { metalness: 0.9 }));
+        key.position.set(0, 0.62, -0.1);
+        g.add(key);
+        g.userData.key = key;
+      } else g.add(box(0.03, 0.6, 0.03, std('#111'), 0.4, 0.8, -len + 0.2, false));
+      return g;
+    }
     case 'icewall':
     case 'latefee': {
       const ice = kind === 'icewall';

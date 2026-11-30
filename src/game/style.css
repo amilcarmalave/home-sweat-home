@@ -438,6 +438,35 @@ body {
   opacity: 0.7;
   margin-left: 0.4em;
 }
+.lanewarn {
+  position: absolute;
+  top: 11%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: clamp(30px, 9vw, 90px);
+}
+.lanewarn i {
+  width: clamp(26px, 5vw, 44px);
+  height: clamp(26px, 5vw, 44px);
+  border-radius: 50%;
+  opacity: 0;
+  background: #ff4a1c;
+  box-shadow: 0 0 18px #ff4a1c;
+  display: grid;
+  place-items: center;
+  font: 900 clamp(16px, 3vw, 26px) var(--font);
+  font-style: normal;
+  color: #fff;
+}
+.lanewarn i::after {
+  content: '!';
+}
+.lanewarn i.on {
+  opacity: 1;
+  animation: promptPulse 0.18s ease-in-out infinite alternate;
+  transform: none;
+}
 .bubble {
   position: absolute;
   transform: translate(-50%, -100%);

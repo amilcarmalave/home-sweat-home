@@ -22,6 +22,9 @@ export const TUNE = {
   magnetHalfWidth: 3.4,
   /** A second stumble within this many seconds of the first = caught. */
   catchWindow: 5,
+  /** Movers appear this many seconds before they meet you; they're announced at warnTime. */
+  moverLead: 3.6,
+  warnTime: 1.7,
   pacePerMin: 0.02,
   paceCap: 0.2,
   /** Seconds of clean running for the chaser to fall all the way back. */
@@ -62,6 +65,7 @@ export type GameEvent =
   | { type: 'caught'; penalty: number; chaser: string }
   | { type: 'released' }
   | { type: 'grindStart' }
+  | { type: 'incoming'; lane: Lane; kind: string; id: number }
   | { type: 'chaserGone' }
   | { type: 'jump' }
   | { type: 'land'; vy: number }
@@ -525,7 +529,25 @@ export class RunnerSim {
         o.x = side * 9 + (home - side * 9) * smooth((34 - g) / 14);
       }
     }
-    for (const o of this.dyn) o.z += o.vz * dt;
+    // Movers join the road about 3.5 s before they meet you, placed so they arrive on time.
+    const mv = this.track.movers;
+    const v = Math.max(6, this.speed || this.stage.baseSpeed);
+    while (mv.length && (mv[0].meet! - this.d) / v < TUNE.moverLead) {
+      const o = mv.shift()!;
+      o.z = o.meet! - o.vz * ((o.meet! - this.d) / v);
+      this.dyn.push(o);
+    }
+    for (const o of this.dyn) {
+      o.z += o.vz * dt;
+      // The tell: headlights, horn and chevrons for anything coming at you.
+      if (o.vz < 0 && !o.warned && o.meet !== undefined) {
+        const tta = (o.z - this.d) / Math.max(1, this.speed - o.vz);
+        if (tta < TUNE.warnTime && tta > 0) {
+          o.warned = true;
+          this.emit({ type: 'incoming', lane: o.lane, kind: o.kind, id: o.id });
+        }
+      }
+    }
     this.dyn = this.dyn.filter((o) => o.z + o.len > this.d - 15);
   }
 
@@ -557,15 +579,19 @@ export class RunnerSim {
   private supportUnder(prevY: number): number {
     let h = this.boss?.supportAt?.(this, prevY) ?? 0;
     this.support = null;
-    for (const o of this.track.obstacles) {
-      if (o.z > this.d + 2) break;
+    const consider = (o: PlacedObstacle) => {
       const top = this.surfaceAt(o);
-      if (top === null) continue;
+      if (top === null) return;
       if (prevY >= top - (o.def.ramp ? 0.7 : 0.35) && top >= h) {
         h = top;
         this.support = o;
       }
+    };
+    for (const o of this.track.obstacles) {
+      if (o.z > this.d + 2) break;
+      consider(o);
     }
+    for (const o of this.dyn) consider(o);
     return h;
   }
 

@@ -230,6 +230,43 @@ describe('RunnerSim', () => {
   });
 });
 
+describe('things that come at you', () => {
+  test.each([0, 1])('an oncoming car meets you on its beat whatever your effort (%s), with a warning ~1.7 s ahead', (effort) => {
+    const sim = start(oneStage(null, { build: (s) => s.mover('car', 1, 8, -10) }));
+    const meet = 30 + 8 * 6;
+    let warnedAt = -1;
+    let met = -1;
+    for (let i = 0; i < 60 * 20 && met < 0; i++) {
+      sim.step(DT, frame([], false, effort));
+      for (const e of sim.drainEvents()) if (e.type === 'incoming') warnedAt = sim.time;
+      const car = sim.dyn.find((o) => o.kind === 'car');
+      if (car && car.z <= sim.d + 0.3) met = sim.d;
+    }
+    expect(Math.abs(met - meet)).toBeLessThan(2.5);
+    expect(warnedAt).toBeGreaterThan(0);
+  });
+
+  test('stay in its lane and it hits you; step aside and it passes', () => {
+    let sim = start(oneStage(null, { build: (s) => s.mover('van', 0, 8, -9) }));
+    expect(has(runUntil(sim, 30 + 8 * 6 + 10), 'hit')).toBe(true);
+    sim = start(oneStage(null, { build: (s) => s.mover('van', 0, 8, -9) }));
+    expect(has(runUntil(sim, 30 + 8 * 6 + 10, actAt(30 + 8 * 6 - 15, 'laneLeft')), 'hit')).toBe(false);
+  });
+
+  test('hop onto an oncoming car and run over its roof', () => {
+    const sim = start(oneStage(null, { build: (s) => s.mover('car', 0, 8, -6) }));
+    const meet = 30 + 8 * 6;
+    let rode = false;
+    const ev = runUntil(sim, meet + 10, (s) => {
+      if (s.support?.kind === 'car') rode = true;
+      const car = s.dyn.find((o) => o.kind === 'car');
+      return car && s.grounded && car.z - s.d < (s.speed - car.vz) * 0.3 && car.z > s.d ? frame(['jump']) : frame();
+    });
+    expect(has(ev, 'hit')).toBe(false);
+    expect(rode).toBe(true);
+  });
+});
+
 describe('platforms', () => {
   test('run up a ramp onto the van, jump to the bus top deck', () => {
     const sim = start(oneStage(null, { build: (s) => s.chain(0, 0, ['ramp', 'van', 1.5, 'bus']) }));
