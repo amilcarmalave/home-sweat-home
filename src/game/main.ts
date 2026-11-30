@@ -356,7 +356,7 @@ function renderDev(dt: number) {
   const b = sim.boss as (typeof sim.boss & { state?: string; gap?: number }) | null;
   dev.textContent = [
     `fps ${fps.toFixed(0)}  screen ${screen}  phase ${sim.phase} ${sim.phaseTime.toFixed(1)}s  slow ${slow.left > 0 ? slow.scale : 1}`,
-    `stage ${sim.stage.id}  d ${sim.d.toFixed(1)}/${sim.track.length.toFixed(0)}  beat ${sim.beat.toFixed(1)}  v ${sim.speed.toFixed(1)} m/s  music ${music.intensity}${music.muted ? ' (muted)' : ''}`,
+    `pace ×${sim.paceMult.toFixed(2)} (${(sim.runTime / 60).toFixed(1)} min)  stage ${sim.stage.id}  d ${sim.d.toFixed(1)}/${sim.track.length.toFixed(0)}  beat ${sim.beat.toFixed(1)}  v ${sim.speed.toFixed(1)} m/s  music ${music.intensity}${music.muted ? ' (muted)' : ''}`,
     `lane ${sim.lane}  x ${sim.x.toFixed(2)}  y ${sim.y.toFixed(2)}  vy ${sim.vy.toFixed(1)}  ${sim.grounded ? 'ground' : 'air'}${sim.groundH ? ` on ${sim.groundH}` : ''}`,
     `crouch ${sim.crouching ? sim.duckT.toFixed(2) : '-'}  held ${f.crouchHeld}  effort in ${f.effort.toFixed(2)} / ${sim.effort.toFixed(2)}`,
     `boost ${(sim.boost * 100).toFixed(0)}%${sim.boosting ? ` ON ${sim.boostT.toFixed(1)}s` : ''}  combo ${sim.combo} ×${sim.mult.toFixed(2)}  chase ${sim.chase.toFixed(2)}${sim.caughtT > 0 ? ' CAUGHT' : ''} caught ${sim.timesCaught}  inv ${sim.invulnT.toFixed(1)}`,
@@ -446,6 +446,10 @@ function feedback(events: GameEvent[]) {
         break;
       case 'jump':
         sfx.jump();
+        break;
+      case 'land':
+        world.onLand(sim, e.vy);
+        if (e.vy < -9) sfx.land();
         break;
       case 'boostReady':
         callout(`BOOST READY · <em>${control('boost')}</em>`);

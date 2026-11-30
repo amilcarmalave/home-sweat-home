@@ -191,6 +191,15 @@ describe('RunnerSim', () => {
     expect(sim.speed).toBeLessThanOrEqual(12 * (1 + TUNE.effortSpeed) + 1e-6);
   });
 
+  test('the pace builds over the session and caps at minute 12', () => {
+    const sim = start(oneStage(null));
+    expect(sim.paceMult).toBeCloseTo(1, 1);
+    sim.runTime = 6 * 60;
+    expect(sim.paceMult).toBeCloseTo(1.15, 2);
+    sim.runTime = 20 * 60;
+    expect(sim.paceMult).toBeCloseTo(1 + TUNE.paceCap, 5);
+  });
+
   test('an outdoor stage ends in the beam, then the next stage starts', () => {
     const a = oneStage(null);
     const b = { ...a, id: 'b', setting: 'indoor' as const };

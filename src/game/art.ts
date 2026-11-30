@@ -377,8 +377,9 @@ export function makeRunner(look: RunnerLook): Runner {
         const p = i ? sw : -sw;
         const q = Math.cos(phase + (i ? 0 : Math.PI));
         // Rotation +x swings a hanging limb forward (toward -z).
-        let thigh = p * 0.85;
-        let knee = -(0.25 + 1.1 * Math.max(0, q));
+        const stride = 0.7 + Math.min(0.35, s.speed * 0.012);
+        let thigh = p * stride;
+        let knee = -(0.25 + (0.9 + stride * 0.4) * Math.max(0, q));
         if (air) {
           thigh = i ? 1.0 : 0.3;
           knee = i ? -1.5 : -0.9;
@@ -413,7 +414,7 @@ export function makeRunner(look: RunnerLook): Runner {
       }
       body.rotation.y = 0;
       // Lean into the run; bounce; lie back for the slide.
-      hips.rotation.x = -0.12 * (1 - slide) + 0.85 * slide;
+      hips.rotation.x = -(0.08 + Math.min(0.12, s.speed * 0.005)) * (1 - slide) + 0.85 * slide;
       hips.position.y = 0.95 + (air ? 0 : Math.abs(Math.cos(phase)) * 0.05) - slide * 0.58;
     },
   };

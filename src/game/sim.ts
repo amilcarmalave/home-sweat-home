@@ -21,6 +21,8 @@ export const TUNE = {
   magnetHalfWidth: 3.4,
   /** A second stumble within this many seconds of the first = caught. */
   catchWindow: 5,
+  pacePerMin: 0.025,
+  paceCap: 0.3,
   /** Seconds of clean running for the chaser to fall all the way back. */
   chaseFall: 6,
   caughtTime: 1.6,
@@ -61,7 +63,7 @@ export type GameEvent =
   | { type: 'grindStart' }
   | { type: 'chaserGone' }
   | { type: 'jump' }
-  | { type: 'land' }
+  | { type: 'land'; vy: number }
   | { type: 'boostReady' }
   | { type: 'boostStart' }
   | { type: 'boostEnd' }
@@ -107,6 +109,16 @@ export class RunnerSim {
   duckT = 0;
   airT = 0;
   jumpBufferT = 0;
+
+  /** Seconds spent running this session (across stages): the pace builds with it. */
+  runTime = 0;
+  /** Sideways speed, m/s (for leaning and camera roll). */
+  lateralV = 0;
+
+  /** Pace multiplier: +2.5 % per minute of running, capped at +30 % (about minute 12). */
+  get paceMult(): number {
+    return 1 + Math.min(TUNE.paceCap, (this.runTime / 60) * TUNE.pacePerMin);
+  }
 
   /** How close the chaser is: 0 = gone, 1 = right behind you. */
   chase = 0;
@@ -301,7 +313,9 @@ export class RunnerSim {
 
   private moveSideways(dt: number) {
     const tx = this.lane * TUNE.laneW;
-    this.x += (tx - this.x) * Math.min(1, dt * 16);
+    const before = this.x;
+    this.x += (tx - this.x) * Math.min(1, dt * 17);
+    this.lateralV = dt > 0 ? (this.x - before) / dt : 0;
   }
 
   private tryJump(): boolean {
@@ -404,7 +418,8 @@ export class RunnerSim {
 
     // Speed.
     const s = this.stage;
-    let target = s.baseSpeed * (1 + TUNE.effortSpeed * this.effort);
+    this.runTime += dt;
+    let target = s.baseSpeed * this.paceMult * (1 + TUNE.effortSpeed * this.effort);
     if (this.boosting) target *= TUNE.boostSpeed;
     if (this.stumbleT > 0) target *= 0.55;
     this.speed += (target - this.speed) * Math.min(1, dt * 4);
@@ -432,10 +447,11 @@ export class RunnerSim {
       this.grounded = false;
       if (this.y <= this.groundH) {
         this.y = this.groundH;
+        const impact = this.vy;
         this.vy = 0;
         this.grounded = true;
         this.airT = 0;
-        this.emit({ type: 'land' });
+        this.emit({ type: 'land', vy: impact });
         if (this.jumpBufferT > 0) this.tryJump();
       }
     } else {

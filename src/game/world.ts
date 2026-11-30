@@ -531,6 +531,8 @@ export class World {
   private boostGlow: THREE.Mesh;
   private portrait = false;
   private kick = 0;
+  private camDip = 0;
+  private roll = 0;
   private sky = new Sky();
   private envOutdoor: THREE.Texture;
   private envIndoor: THREE.Texture;
@@ -680,6 +682,14 @@ export class World {
     this.shake = 0.5;
     this.hitFlash = 1;
     this.kick = 1;
+  }
+
+  /** Landing: camera dip and a puff of dust, scaled by how hard you came down. */
+  onLand(sim: RunnerSim, vy: number) {
+    const hard = Math.min(1, Math.abs(vy) / 14);
+    this.camDip = Math.max(this.camDip, 0.08 + hard * 0.25);
+    this.kick = Math.max(this.kick, hard * 0.45);
+    this.sparkles.burst(new THREE.Vector3(sim.x, sim.y + 0.05, -sim.d), Math.round(4 + hard * 8), sim.stage.setting === 'outdoor' ? '#d9d2c4' : '#e9dcc0', 2);
   }
 
   onBeam() {
@@ -944,8 +954,12 @@ export class World {
     if (!paused) this.kick = Math.max(0, this.kick - dt * 3);
     const air = sim.grounded ? 0 : Math.min(1, Math.abs(sim.vy) / 12);
     r.scale.set(scale * (1 + this.kick * 0.15 - air * 0.04), scale * (1 - this.kick * 0.18 + air * 0.06), scale);
-    r.rotation.y = spin + (sim.x - sim.lane * LW) * 0.12;
+    // Lean into lane changes (roll) and look where you're going (yaw).
+    const lean = THREE.MathUtils.clamp(-sim.lateralV * 0.035, -0.32, 0.32);
+    this.roll += (lean - this.roll) * Math.min(1, dt * 12);
+    r.rotation.y = spin + THREE.MathUtils.clamp(-sim.lateralV * 0.02, -0.25, 0.25);
     r.rotation.x = this.kick * 0.25;
+    r.rotation.z = this.roll;
     if (!paused) {
       this.runner.animate(dt, {
         speed: sim.phase === 'running' || sim.phase === 'beam' ? sim.speed : 0,
@@ -963,10 +977,15 @@ export class World {
     // Camera: behind and above; wider in portrait, while beaming, in boss fights and at speed.
     const beaming = sim.phase === 'beam' ? THREE.MathUtils.smoothstep(this.beamT, 0, 1.2) : 0;
     const bossBack = sim.boss && !sim.boss.done ? 1.2 : 0;
-    const back = (this.portrait ? 7.8 : 6.4) + beaming * 5 + bossBack;
-    const up = (this.portrait ? 3.9 : 3.2) + beaming * 1.5 + bossBack * 0.4;
-    const target = new THREE.Vector3(sim.x * 0.55, up + sim.y * 0.45 + lift * 0.5, -d + back);
-    const look = new THREE.Vector3(sim.x * 0.65, 1.3 + sim.y * 0.35 + lift * 0.5, -d - 9);
+    // Pull back a little as the pace builds, so there's time to read the track at minute 15.
+    const paceBack = (sim.paceMult - 1) * 4;
+    const back = (this.portrait ? 7.8 : 6.4) + beaming * 5 + bossBack + paceBack;
+    const up = (this.portrait ? 3.9 : 3.2) + beaming * 1.5 + bossBack * 0.4 + paceBack * 0.25;
+    // Follow the surface you're on (roofs) more than the jump arc, so jumps still read as jumps.
+    if (!paused) this.camDip = Math.max(0, this.camDip - dt * 1.6);
+    const surfaceY = sim.grounded ? sim.y : Math.min(sim.y, sim.groundH + 1);
+    const target = new THREE.Vector3(sim.x * 0.6 + sim.lane * LW * 0.1, up + surfaceY * 0.85 + (sim.y - surfaceY) * 0.35 + lift * 0.5 - this.camDip, -d + back);
+    const look = new THREE.Vector3(sim.x * 0.7 + sim.lane * LW * 0.15, 1.3 + surfaceY * 0.85 + (sim.y - surfaceY) * 0.3 + lift * 0.5 - this.camDip * 0.5, -d - 9);
     if (this.camPos.lengthSq() === 0 || Math.abs(this.camPos.z - target.z) > 30) {
       this.camPos.copy(target);
       this.camLook.copy(look);
@@ -982,6 +1001,8 @@ export class World {
       this.camera.position.y += (Math.random() - 0.5) * a;
     }
     this.camera.lookAt(this.camLook);
+    // Bank into lane changes.
+    this.camera.rotateZ(this.roll * 0.18);
     this.sky.position.copy(this.camera.position);
     const baseFov = this.portrait ? 78 : 62;
     const speedOver = Math.max(0, sim.speed / sim.stage.baseSpeed - 1);

@@ -34,6 +34,7 @@ export const sfx = {
     tone(f, 90, { type: 'triangle', gain: 0.07 });
     tone(f * 1.5, 120, { type: 'triangle', gain: 0.05, delay: 0.05 });
   },
+  land: () => tone(140, 90, { type: 'sine', to: 70, gain: 0.06 }),
   jump: () => tone(320, 140, { type: 'sine', to: 620, gain: 0.06 }),
   hit: () => {
     tone(150, 260, { type: 'sawtooth', to: 60, gain: 0.14 });
