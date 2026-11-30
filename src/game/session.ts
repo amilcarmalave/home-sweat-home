@@ -363,7 +363,7 @@ const DOWNTOWN_STAGE: StageDef = {
   runway: 30,
   sections: twice([...DOWNTOWN, ...RES(['bus-stop', 'zombies', 'fence-grind', 'carports', 'sidewalk'])]),
   boss: 'jumbotron',
-  bossBeats: 72,
+  bossBeats: 110,
   specialName: 'Lost parcel',
   specialKind: 'parcel',
 };
@@ -380,7 +380,7 @@ const KITCHEN_STAGE: StageDef = {
   runway: 30,
   sections: twice([...KITCHEN, ...LIV(['tightrope', 'book-stairs', 'pillow-fort', 'remote', 'cookie-wall', 'armrest', 'shelf-run'])]),
   boss: 'fridge',
-  bossBeats: 72,
+  bossBeats: 110,
   specialName: 'Lost sock',
   specialKind: 'sock',
 };
@@ -402,7 +402,7 @@ const HOME_STRETCH: StageDef = {
     ...RES(['cold-brew', 'moving-day', 'bus-stop', 'fence-grind', 'sidewalk', 'rush-hour']).map((x) => m(x)),
   ]),
   boss: 'bills',
-  bossBeats: 96,
+  bossBeats: 110,
   after: COOL_DOWN,
   specialName: 'Lost parcel',
   specialKind: 'parcel',

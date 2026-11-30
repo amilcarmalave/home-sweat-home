@@ -668,6 +668,36 @@ function makeExtra(kind: KindId, len: number): THREE.Object3D | null {
       g.add(box(0.3, 0.1, 0.3, std('#333'), 0, 0.3, 0.12, false));
       return g;
     }
+    case 'jumbotruck': {
+      // A flatbed with the Jumbotron standing up on it; the world puts the boss's screen on it.
+      g.add(box(2.1, 0.5, len - 2.2, std('#3a3f45', 0.5, { metalness: 0.4 }), 0, 2.65, -(len - 2.2) / 2));
+      g.add(box(2.0, 2.4, len - 2.2, std('#5a6068', 0.5, { metalness: 0.3 }), 0, 1.2, -(len - 2.2) / 2));
+      g.add(rbox(2.0, 2.4, 2.2, 0.25, std('#c0392b', 0.3, { metalness: 0.3 }), 0, 1.7, -(len - 1.1)));
+      const frame = std('#2b2f33', 0.4, { metalness: 0.7 });
+      g.add(box(2.3, 2.6, 0.3, frame, 0, 4.3, -(len - 3)));
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 2.3), std('#111', 0.3));
+      scr.position.set(0, 4.3, -(len - 3) + 0.16);
+      scr.name = 'jumboScreen';
+      g.add(scr);
+      const plug = box(0.4, 0.3, 0.5, std('#f2b632', 0.4, { emissive: '#ffb000', emissiveIntensity: 0.8 }), 0, 3.1, -(len - 3.6));
+      g.add(plug);
+      for (const z of [-1.2, -(len - 4), -(len - 1)]) for (const x of [-0.98, 0.98]) g.add(realWheel(0.48, 0.3, x, z));
+      return g;
+    }
+    case 'envpile': {
+      const paper = std('#f3ead6', 0.8);
+      const red = std('#c0262d', 0.6);
+      for (let i = 0; i < 7; i++) {
+        const e = box(1.6 - (i % 3) * 0.2, 0.12, 1.1, i % 3 ? paper : red, ((i * 37) % 10) / 30 - 0.15, 0.08 + i * 0.13, -0.7, i === 0);
+        e.rotation.y = (i - 3) * 0.2;
+        g.add(e);
+      }
+      const t = once('pastdue2', () => tex.sign(['PAST DUE'], '#f3ead6', '#c0262d', 256, 80));
+      const sticker = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.3), std('#fff', 0.7, { map: t }));
+      sticker.position.set(0, 0.6, 0.0);
+      g.add(sticker);
+      return g;
+    }
     case 'icewall':
     case 'latefee': {
       const ice = kind === 'icewall';
@@ -1125,5 +1155,82 @@ export function makeRoboVac(): THREE.Group {
   lidar.position.set(0, 1.1, 0.6);
   g.add(shell, top, bumper, eye, lidar);
   g.userData = { brushes, eye };
+  return g;
+}
+
+// ---------- boss bodies (lane-sized: you interact with them) ----------
+
+function screenMat(screen: TvScreen) {
+  return std('#fff', 0.2, { map: screen.texture, emissive: '#ffffff', emissiveMap: screen.texture, emissiveIntensity: 1 });
+}
+
+/** The Smart TV on a wheeled stand. Origin at its rear (toward you), top at 3.6 m. */
+export function makeTvOnStand(screen: TvScreen): THREE.Group {
+  const g = new THREE.Group();
+  const black = std('#0c0c0e', 0.3);
+  g.add(rbox(2.3, 1.55, 0.2, 0.05, black, 0, 2.82, -1.0));
+  const s = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 1.35), screenMat(screen));
+  s.position.set(0, 2.82, -0.89);
+  s.rotation.y = 0;
+  g.add(s);
+  // Power button on top: the thing you land on.
+  const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.1, 18), std('#e33', 0.3, { emissive: '#ff2020', emissiveIntensity: 1.2 }));
+  btn.position.set(0, 3.62, -1.0);
+  g.add(btn);
+  g.add(box(0.18, 2.0, 0.18, std('#333', 0.4, { metalness: 0.6 }), 0, 1.05, -1.0));
+  g.add(box(1.8, 0.12, 1.6, std('#333', 0.4, { metalness: 0.6 }), 0, 0.2, -1.0));
+  for (const x of [-0.8, 0.8]) for (const z of [-0.3, -1.7]) {
+    const w = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), std('#111', 0.5));
+    w.position.set(x, 0.14, z);
+    g.add(w);
+  }
+  const light = new THREE.PointLight('#6fb6ff', 120, 18, 1.6);
+  light.position.set(0, 2.8, 0.6);
+  g.add(light);
+  g.userData.light = light;
+  return g;
+}
+
+/** The Fridge: lane-sized, a hinged door with a screen on it. Origin at its front (facing you). */
+export function makeFridgeBoss(screen: TvScreen): THREE.Group {
+  const g = new THREE.Group();
+  const white = new THREE.MeshPhysicalMaterial({ color: '#f4f6f7', roughness: 0.2, clearcoat: 1 });
+  g.add(rbox(2.0, 4.2, 1.6, 0.12, white, 0, 2.1, -0.8));
+  // The door pivots on one side; the world turns `hinge` toward the open side.
+  const hinge = new THREE.Group();
+  hinge.position.set(1.0, 0, 0.02);
+  const door = rbox(2.0, 4.1, 0.14, 0.06, white, -1.0, 2.1, 0.07);
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.65), screenMat(screen));
+  scr.position.set(-1.0, 3.2, 0.15);
+  const handle = box(0.08, 1.2, 0.12, std('#c9ced3', 0.2, { metalness: 0.9 }), -1.8, 2.3, 0.2, false);
+  hinge.add(door, scr, handle);
+  g.add(hinge);
+  g.userData.hinge = hinge;
+  return g;
+}
+
+/** The Bills: a blue mailbox monster, flag up, stuffed with envelopes, a screen for a face. Faces +z. */
+export function makeBillsBoss(screen: TvScreen): THREE.Group {
+  const g = new THREE.Group();
+  const blue = std('#2b4a8a', 0.4, { metalness: 0.3 });
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 3.2, 28, 1, false, 0, Math.PI), blue);
+  body.rotation.set(Math.PI / 2, 0, Math.PI / 2);
+  body.position.set(0, 2.6, 0);
+  g.add(body, box(3.2, 2.6, 3.2, blue, 0, 1.3, 0));
+  const scr = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 1.1), screenMat(screen));
+  scr.position.set(0, 2.5, -1.62);
+  scr.rotation.y = Math.PI;
+  g.add(scr);
+  g.add(box(0.15, 1.6, 0.15, std('#c0262d', 0.5), 1.7, 3.0, 0), box(0.8, 0.5, 0.08, std('#c0262d', 0.5), 2.1, 3.6, 0));
+  for (let i = 0; i < 6; i++) {
+    const e = box(0.9, 0.04, 0.6, std('#f3ead6', 0.8), -1 + i * 0.4, 1.6 + (i % 2) * 0.15, -1.7, false);
+    e.rotation.z = (i - 3) * 0.15;
+    g.add(e);
+  }
+  for (const x of [-1, 1]) {
+    const leg = box(0.3, 1.2, 0.3, std('#1a1a1a', 0.6), x, -0.2, 0);
+    g.add(leg);
+  }
+  g.position.y = 0.6;
   return g;
 }

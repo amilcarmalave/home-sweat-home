@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { ActionFrame, GameAction } from '../../src/input/actions';
-import { SalesmanBoss, ScreenBoss } from '../../src/game/boss';
+import { BillsBoss, FridgeBoss, JumboBoss, SalesmanBoss, TvBoss } from '../../src/game/boss';
 import { KINDS, LANE_W, STAGES, beatLen, buildTrack, kindOf, type KindId, type Lane, type Section, type SectionBuilder, type StageDef } from '../../src/game/content';
 import { RunnerSim, TUNE, type GameEvent } from '../../src/game/sim';
 
@@ -360,14 +360,93 @@ describe('bosses', () => {
     expect(ev.filter((e) => e.type === 'bossHit').length).toBe(3);
   });
 
-  test.each(['tv', 'jumbotron', 'fridge', 'bills'] as const)('screen boss %s: arms up only counts in its window', (kind) => {
-    const sim = start(oneStage(null, { boss: kind, bossBeats: 150, setting: 'indoor' }));
+  const lanesTo = (s: RunnerSim, lane: number): GameAction[] => (lane < s.lane ? ['laneLeft'] : lane > s.lane ? ['laneRight'] : []);
+
+  test('the Smart TV: climb the book stair and land on it (the high route is the only way)', () => {
+    const sim = start(oneStage(null, { boss: 'tv', bossBeats: 220, setting: 'indoor' }));
     runUntil(sim, sim.track.bossStart + 1);
-    const b = sim.boss as ScreenBoss;
-    expect(b).toBeInstanceOf(ScreenBoss);
-    expect(b.onBoost(sim)).toBe(false);
-    runUntil(sim, sim.track.length, () => frame(b.state === 'skip' && b.t > 0.3 ? ['boost'] : []));
+    const b = sim.boss as TvBoss;
+    expect(b).toBeInstanceOf(TvBoss);
+    let cool = 0;
+    runUntil(sim, sim.track.length, (s) => {
+      if (cool-- > 0) return frame();
+      if (b.state !== 'steps') {
+        // Hop the whipped cables.
+        const c = s.dyn.find((o) => o.kind === 'cable' && o.lane === s.lane && o.z > s.d && o.z - s.d < s.speed * 0.24);
+        return c && s.grounded ? ((cool = 6), frame(['jump'])) : frame();
+      }
+      const mv = lanesTo(s, b.lane);
+      if (mv.length) return (cool = 8), frame(mv);
+      // Jump each step as you reach it, and off the end of the footstool.
+      const step = s.dyn.find((o) => o.def.ride && o.lane === b.lane && o.z > s.d && o.z - s.d < s.speed * 0.2 && o.base + (o.def.top ?? 0) > s.y + 0.3);
+      const end = s.support?.kind === 'footstool' && s.support.z + s.support.len - s.d < s.speed * 0.15;
+      return (step || end) && s.grounded ? ((cool = 6), frame(['jump'])) : frame();
+    });
     expect(b.won).toBe(true);
+  });
+
+  test('the Jumbotron: dodge its charges, run up onto its truck, pull the plug', () => {
+    const sim = start(oneStage(null, { boss: 'jumbotron', bossBeats: 220 }));
+    runUntil(sim, sim.track.bossStart + 1);
+    const b = sim.boss as JumboBoss;
+    expect(b).toBeInstanceOf(JumboBoss);
+    let cool = 0;
+    runUntil(sim, sim.track.length, (s) => {
+      if (cool-- > 0) return frame();
+      if (b.state === 'park') {
+        if (s.support === b.truck) return (cool = 10), frame(['boost']);
+        return frame(b.truck ? lanesTo(s, b.truck.lane) : []);
+      }
+      const t = s.dyn.find((o) => o.kind === 'jumbotruck' && o.vz < 0 && o.lane === s.lane && o.z > s.d && o.z - s.d < 40);
+      if (t) return (cool = 8), frame([s.lane < 1 ? 'laneRight' : 'laneLeft']);
+      return frame();
+    });
+    expect(b.won).toBe(true);
+  });
+
+  test('the Fridge: get in the door lane and slam it; ice slides you two lanes', () => {
+    const sim = start(oneStage(null, { boss: 'fridge', bossBeats: 220, setting: 'indoor' }));
+    runUntil(sim, sim.track.bossStart + 1);
+    const b = sim.boss as FridgeBoss;
+    expect(b).toBeInstanceOf(FridgeBoss);
+    // Ice: a lane change from the iced lane goes two lanes.
+    sim.icedLane = 1;
+    sim.lane = 1;
+    sim.step(DT, frame(['laneLeft']));
+    expect(sim.lane).toBe(-1);
+    sim.icedLane = null;
+    let cool = 0;
+    runUntil(sim, sim.track.length, (s) => {
+      if (cool-- > 0) return frame();
+      if (b.state === 'warn' || b.state === 'open') {
+        const mv = lanesTo(s, b.doorLane);
+        if (mv.length) return (cool = 8), frame(mv);
+        if (b.state === 'open') return (cool = 10), frame(['boost']);
+      }
+      const cube = s.dyn.find((o) => o.kind === 'icecube' && o.lane === s.lane && o.z > s.d && (o.z - s.d) / (s.speed - o.vz) < 0.24);
+      return cube && s.grounded ? ((cool = 6), frame(['jump'])) : frame();
+    });
+    expect(b.won).toBe(true);
+  });
+
+  test('the Bills: a reverse chase; slide through envelope piles to pay them off', () => {
+    const sim = start(oneStage(null, { boss: 'bills', bossBeats: 220 }));
+    runUntil(sim, sim.track.bossStart + 1);
+    const b = sim.boss as BillsBoss;
+    expect(b).toBeInstanceOf(BillsBoss);
+    runUntil(sim, sim.track.length, (s) => {
+      const pile = s.dyn.find((o) => o.kind === 'envpile' && !o.smashed && o.lane === s.lane && o.z > s.d && o.z - s.d < 3);
+      return frame(pile && !s.crouching ? ['crouch'] : [], false, 0.7);
+    });
+    expect(b.won).toBe(true);
+    expect(sim.timesCaught).toBe(0);
+  });
+
+  test('the Bills catch you if you just stand about (no effort, no slides)', () => {
+    const sim = start(oneStage(null, { boss: 'bills', bossBeats: 220 }));
+    runUntil(sim, sim.track.bossStart + 1);
+    const ev = runUntil(sim, sim.track.length);
+    expect(ev.some((e) => e.type === 'caught')).toBe(true);
   });
 });
 

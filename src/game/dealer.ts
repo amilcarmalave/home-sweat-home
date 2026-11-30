@@ -159,6 +159,8 @@ export function dealPlace(n: number, seed = 1): StageDef {
     }
   }
   const bossHere = n % 3 === 2;
+  // Every fourth boss, the Bills come for you instead (on a street).
+  const bills = bossHere && place.setting === 'outdoor' && (n + 1) % 12 === 0;
   return {
     id: `${place.env}-${n}`,
     name: place.name,
@@ -170,8 +172,8 @@ export function dealPlace(n: number, seed = 1): StageDef {
     bpm: 120,
     runway: n === 0 ? 36 : 30,
     sections,
-    boss: bossHere ? place.boss : null,
-    bossBeats: bossHere ? 72 : 0,
+    boss: bossHere ? (bills ? 'bills' : place.boss) : null,
+    bossBeats: bossHere ? 110 : 0,
     specialName: place.specialName,
     specialKind: place.specialKind,
   };

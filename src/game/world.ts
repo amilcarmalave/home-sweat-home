@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { makeCap, makeCoin, makeRunner, tex, type Runner, type RunnerLook } from './art';
-import { SalesmanBoss, ScreenBoss } from './boss';
+import { BillsBoss, FridgeBoss, JumboBoss, SalesmanBoss, TvBoss } from './boss';
 import type { PlacedCoin, PlacedObstacle, Track } from './content';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
-import { box, makeBossTv, makeCar, makeDog, makeGolfCart, makeLateFee, makeObstacle, makePerson, makePetDoor, makeRoboVac, makeScreenBossBody, makeSpecial, std, TvScreen } from './props';
+import { box, makeBillsBoss, makeCar, makeDog, makeFridgeBoss, makeGolfCart, makeLateFee, makeObstacle, makePerson, makePetDoor, makeRoboVac, makeSpecial, makeTvOnStand, std, TvScreen } from './props';
 import { transitionBetween } from './session';
 import { TUNE, type RunnerSim } from './sim';
 
@@ -793,6 +793,7 @@ export class World {
   private tv: THREE.Group | null = null;
   private tvScreen: TvScreen | null = null;
   private chaser: THREE.Group | null = null;
+  private ice: THREE.Mesh | null = null;
   private chaserX = 0;
   private chaserBack = 30;
   private shake = 0;
@@ -972,8 +973,12 @@ export class World {
     }
     if (s.boss && s.boss !== 'salesman') {
       this.tvScreen = new TvScreen();
-      this.tv = s.boss === 'tv' ? makeBossTv(this.tvScreen) : makeScreenBossBody(s.boss, this.tvScreen);
-      this.scene.add(this.tv);
+      // The Jumbotron's body is its truck (an obstacle); the others are built here.
+      this.tv = s.boss === 'tv' ? makeTvOnStand(this.tvScreen) : s.boss === 'fridge' ? makeFridgeBoss(this.tvScreen) : s.boss === 'bills' ? makeBillsBoss(this.tvScreen) : null;
+      if (this.tv) {
+        this.tv.visible = false;
+        this.scene.add(this.tv);
+      }
     }
     if (s.boss === 'salesman') {
       this.cart = makeGolfCart();
@@ -1241,15 +1246,45 @@ export class World {
         (this.cart.userData.board as THREE.Mesh).position.z = pitching ? 0.35 : 0.1;
       }
     }
-    if (this.tv && this.tvScreen) {
-      const tb = b instanceof ScreenBoss ? b : null;
-      const z = tb ? sim.d + tb.gap : sim.track.bossStart + 70;
-      this.tv.position.set(tb && tb.kind === 'tv' ? Math.sin(this.time * 0.7) * 1.5 : 0, 0, -z);
-      this.tv.rotation.z = tb ? tb.glitch * Math.sin(this.time * 60) * 0.03 : 0;
-      this.tvScreen.draw(tb ? tb.screen : sim.stage.boss === 'tv' ? 'ARE YOU STILL WATCHING?' : '', tb?.glitch ?? 0, tb?.hp ?? 3, tb?.maxHp ?? 3);
-      const light = this.tv.userData.light as THREE.PointLight | undefined;
-      if (light) light.intensity = tb && !tb.screen ? 0 : 2500;
+    if (this.tvScreen && b && !(b instanceof SalesmanBoss)) {
+      const sb = b as TvBoss | JumboBoss | FridgeBoss | BillsBoss;
+      this.tvScreen.draw(sb.screen, sb.glitch, b.hp, b.maxHp);
     }
+    const body = this.tv;
+    if (body) {
+      body.visible = !!b && !(b instanceof SalesmanBoss) && !(b instanceof JumboBoss);
+      if (b instanceof TvBoss) {
+        body.position.set(b.x, 0, -(sim.d + b.gap));
+        body.rotation.z = b.glitch * Math.sin(this.time * 60) * 0.05;
+        const light = body.userData.light as THREE.PointLight | undefined;
+        if (light) light.intensity = b.screen ? 120 : 0;
+      } else if (b instanceof FridgeBoss) {
+        body.position.set(b.x, 0, -(sim.d + b.gap));
+        // The door swings toward its side.
+        (body.userData.hinge as THREE.Group).position.x = b.doorSide > 0 ? 1.0 : -1.0;
+        (body.userData.hinge as THREE.Group).children.forEach((c) => (c.position.x = (b.doorSide > 0 ? -1 : 1) * Math.abs(c.position.x)));
+        (body.userData.hinge as THREE.Group).rotation.y = b.doorSide * b.door * 1.45;
+      } else if (b instanceof BillsBoss) {
+        body.position.set(b.x, 0.6 + Math.abs(Math.sin(this.time * 7)) * 0.15, -sim.d + b.behind);
+        body.visible = b.behind < 40;
+      }
+    }
+    // The Jumbotron's screen rides on its truck.
+    if (b instanceof JumboBoss && b.truck && this.tvScreen) {
+      const live = this.live.get(b.truck.id);
+      const scr = live?.obj.getObjectByName('jumboScreen') as THREE.Mesh | undefined;
+      if (scr && !(scr.material as THREE.MeshStandardMaterial).emissiveMap) {
+        scr.material = std('#fff', 0.2, { map: this.tvScreen.texture, emissive: '#ffffff', emissiveMap: this.tvScreen.texture, emissiveIntensity: 1 });
+      }
+    }
+    // The Fridge's icy lane.
+    if (!this.ice) {
+      this.ice = new THREE.Mesh(new THREE.PlaneGeometry(LW - 0.1, 60), new THREE.MeshPhysicalMaterial({ color: '#bfe8ff', roughness: 0.02, transparent: true, opacity: 0.55, clearcoat: 1 }));
+      this.ice.rotation.x = -Math.PI / 2;
+      this.scene.add(this.ice);
+    }
+    this.ice.visible = sim.icedLane !== null;
+    if (sim.icedLane !== null) this.ice.position.set(sim.icedLane * LW, 0.03, -(sim.d + 25));
   }
 
   /** The chaser closes in after a stumble and falls back with clean running. */
@@ -1267,7 +1302,7 @@ export class World {
     // Half a lane to the side (outdoors) so it never hides the runner.
     const side = outdoor && sim.caughtT <= 0 ? (sim.x <= 0 ? 1.25 : -1.25) : 0;
     this.chaserX += (sim.x + side - this.chaserX) * Math.min(1, dt * 4);
-    c.visible = this.chaserBack < 30 && sim.phase !== 'beam';
+    c.visible = this.chaserBack < 30 && sim.phase !== 'beam' && !(sim.boss instanceof BillsBoss && !sim.boss.done);
     if (!c.visible) return;
     c.position.set(this.chaserX, 0, -sim.d + this.chaserBack);
     const t = this.time;
@@ -1307,7 +1342,8 @@ export class World {
     const b = sim.boss;
     if (b?.say) {
       if (b.kind === 'salesman' && this.cart?.visible) push(-1, this.cart.position.x, 2.6, -this.cart.position.z, b.say, true);
-      if (b.kind !== 'salesman' && this.tv) push(-2, this.tv.position.x, b.kind === 'jumbotron' ? 22 : b.kind === 'bills' ? 17 : 40, -this.tv.position.z, b.say, true);
+      if (b.kind !== 'salesman' && b.kind !== 'jumbotron' && this.tv?.visible) push(-2, this.tv.position.x, b.kind === 'bills' ? 5 : 4.6, -this.tv.position.z, b.say, true);
+      if (b instanceof JumboBoss && b.truck) push(-3, b.truck.x, 6.2, b.truck.z, b.say, true);
     }
     return out;
   }

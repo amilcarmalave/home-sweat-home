@@ -136,6 +136,8 @@ export class RunnerSim {
     return 1 + Math.min(TUNE.paceCap, (this.runTime / 60) * TUNE.pacePerMin);
   }
 
+  /** A lane iced by the Fridge: a lane change from it slides you two lanes. */
+  icedLane: Lane | null = null;
   /** How close the chaser is: 0 = gone, 1 = right behind you. */
   chase = 0;
   /** Seconds left of being caught (held, not running). */
@@ -256,6 +258,7 @@ export class RunnerSim {
     this.duckT = 0;
     this.chase = 0;
     this.caughtT = 0;
+    this.icedLane = null;
     this.invulnT = 0;
     this.stumbleT = 0;
     this.sectionIdx = 0;
@@ -325,8 +328,10 @@ export class RunnerSim {
 
   private applyLane(a: string) {
     const before = this.lane;
-    if (a === 'laneLeft') this.lane = Math.max(-1, this.lane - 1) as Lane;
-    else if (a === 'laneRight') this.lane = Math.min(1, this.lane + 1) as Lane;
+    // On ice you slide: two lanes if there's room.
+    const n = this.icedLane !== null && this.lane === this.icedLane && this.grounded ? 2 : 1;
+    if (a === 'laneLeft') this.lane = Math.max(-1, this.lane - n) as Lane;
+    else if (a === 'laneRight') this.lane = Math.min(1, this.lane + n) as Lane;
     if (this.lane !== before) {
       this.leftLane = before;
       this.leftAt = this.time;
@@ -715,6 +720,12 @@ export class RunnerSim {
         hit = this.y >= base - 0.3 && this.y + h > bottomA && this.y < bottomA + 1.4;
       } else {
         const top = base + (d.top ?? 99);
+        if (d.slide && this.crouching && this.y < 0.5) {
+          o.smashed = true;
+          this.bumpCombo();
+          this.emit({ type: 'smash', points: this.award(150), label: 'SMASHED' });
+          return;
+        }
         if (d.stomp && this.y >= top - 0.45) {
           o.smashed = true;
           this.bounce();
@@ -840,6 +851,12 @@ export class RunnerSim {
     this.speed = this.cruise * 0.6;
     this.setPhase('running');
     this.emit({ type: 'released' });
+  }
+
+  /** A boss (the Bills) caught you directly. */
+  catchPlayer() {
+    if (this.caughtT > 0 || this.invulnT > 0) return;
+    this.caught();
   }
 
   private caught() {

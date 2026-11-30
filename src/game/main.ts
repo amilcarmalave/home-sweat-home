@@ -50,12 +50,12 @@ let fps = 60;
 /** The input the player used last: hints name only its controls. */
 type InputKind = 'keyboard' | 'touch' | 'camera';
 let inputKind: InputKind = matchMedia('(pointer: coarse)').matches ? 'touch' : 'keyboard';
-const CONTROLS: Record<InputKind, Record<'jump' | 'arms' | 'boost', string>> = {
-  keyboard: { jump: 'Space', arms: 'Shift', boost: 'Shift' },
-  touch: { jump: 'Swipe up', arms: 'Tap', boost: 'Tap' },
-  camera: { jump: 'Jump', arms: 'Arms up', boost: 'Arms up' },
+const CONTROLS: Record<InputKind, Record<'jump' | 'arms' | 'boost' | 'crouch', string>> = {
+  keyboard: { jump: 'Space', arms: 'Shift', boost: 'Shift', crouch: 'S' },
+  touch: { jump: 'Swipe up', arms: 'Tap', boost: 'Tap', crouch: 'Swipe down' },
+  camera: { jump: 'Jump', arms: 'Arms up', boost: 'Arms up', crouch: 'Crouch' },
 };
-const control = (a: 'jump' | 'arms' | 'boost') => CONTROLS[inputKind][a];
+const control = (a: 'jump' | 'arms' | 'boost' | 'crouch') => CONTROLS[inputKind][a];
 function noteInput(f: ActionFrame) {
   const src = f.events[f.events.length - 1]?.source;
   if (!src) return;

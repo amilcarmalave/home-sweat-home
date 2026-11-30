@@ -34,6 +34,8 @@ export interface ObstacleKind {
   rolls?: boolean;
   /** Launches you upward at this speed when you land on it (trampolines). */
   spring?: number;
+  /** Crouch-slide through it to smash it (the Bills' envelope piles). Jumping it also works. */
+  slide?: boolean;
   /** Slopes from the floor (its base) up to `top` along its length: run up it, never a hit. */
   ramp?: boolean;
   /** Up in the air (carport, shelf): stand on top or run underneath, never a hit. */
@@ -139,6 +141,9 @@ export const KINDS = {
   trampoline: { type: 'low', len: 2.4, top: 0.35, ride: true, spring: 15.5, label: 'Backyard trampoline' },
   traincar: { type: 'block', len: 5, top: 1.45, ride: true, bonus: 60, bonusLabel: 'ALL ABOARD', label: 'Toy train' },
   engine: { type: 'block', len: 4, top: 1.9, ride: true, bonus: 100, bonusLabel: 'ENGINE ROOM', label: 'Toy locomotive' },
+  // ----- Boss pieces -----
+  jumbotruck: { type: 'block', vehicle: true, len: 12, top: 2.9, ride: true, label: 'The Jumbotron truck' },
+  envpile: { type: 'block', len: 1.4, top: 1.0, slide: true, label: 'Envelope pile' },
   // ----- Boss projectiles -----
   icewall: { type: 'block', len: 0.6, top: 2.6, label: 'Ice wall' },
   icecube: { type: 'low', len: 0.6, top: 0.6, label: 'Ice cube' },
@@ -806,7 +811,7 @@ export const STAGES: StageDef[] = [
     runway: 36,
     sections: RESIDENTIAL,
     boss: 'salesman',
-    bossBeats: 64,
+    bossBeats: 110,
     specialName: 'Lost parcel',
     specialKind: 'parcel',
   },
@@ -820,7 +825,7 @@ export const STAGES: StageDef[] = [
     runway: 32,
     sections: LIVING,
     boss: 'tv',
-    bossBeats: 60,
+    bossBeats: 110,
     specialName: 'Lost sock',
     specialKind: 'sock',
   },

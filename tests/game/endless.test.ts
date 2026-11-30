@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { ActionFrame, GameAction } from '../../src/input/actions';
-import { SalesmanBoss } from '../../src/game/boss';
+import { makeBot } from '../helpers/runnerBot';
 import { buildTrack } from '../../src/game/content';
 import { dealPlace, difficultyAt, rate } from '../../src/game/dealer';
 import { transitionBetween } from '../../src/game/session';
@@ -39,42 +39,6 @@ describe('the dealer', () => {
   });
 });
 
-function bot(s: RunnerSim, mem: { cool: number }): ActionFrame {
-  if (s.phase !== 'running' || mem.cool-- > 0) return frame();
-  const act = (a: GameAction, cool = 6) => {
-    mem.cool = cool;
-    return frame([a]);
-  };
-  const b = s.boss;
-  if (b && !b.done) {
-    if (b.prompt?.action === 'arms') return act('boost', 10);
-    if (b instanceof SalesmanBoss && (b.state === 'pitch' || b.state === 'slow')) {
-      if (b.lane !== s.lane) return act(b.lane < s.lane ? 'laneLeft' : 'laneRight', 8);
-      if (b.prompt?.action === 'jump' && s.grounded) return act('jump');
-      return frame();
-    }
-    if (b instanceof SalesmanBoss && b.lane === s.lane) return act(s.lane < 1 ? 'laneRight' : 'laneLeft', 8);
-  }
-  const live = s.track.obstacles
-    .filter((o) => o.z - s.d < 40 && o.z + o.len > s.d - 1)
-    .concat(s.dyn)
-    .filter((o) => !o.hit && !o.smashed && !o.posed && !o.def.ramp && !o.def.roof);
-  if (live.some((o) => o.def.pose && o.z - s.d < 15 && o.z - s.d > 2)) return act('boost');
-  const tta = (o: (typeof live)[number]) => (o.z - s.d) / Math.max(1, s.speed - o.vz);
-  const inMyWay = (lane: number, horizon: number) =>
-    live.filter((o) => Math.abs(o.x - lane * 2.1) < 1 && o.z + o.len > s.d - 0.3 && tta(o) < horizon && s.y + 1.8 > o.base && s.y < o.base + (o.def.top ?? 3) + 0.5);
-  const ahead = inMyWay(s.lane, 2.2).sort((a, c) => a.z - c.z)[0];
-  if (!ahead) return frame();
-  const t = ahead.def.type;
-  const wall = t === 'block' && !ahead.def.stomp && !(ahead.def.ride && (ahead.def.top ?? 0) < 1.6 && ahead.vz <= 0);
-  if (wall && tta(ahead) < 1.3) {
-    const opts = [s.lane - 1, s.lane + 1].filter((l) => l >= -1 && l <= 1 && !inMyWay(l, 1.6).some((o) => o.def.type === 'block'));
-    if (opts.length) return act(opts[0] < s.lane ? 'laneLeft' : 'laneRight', 8);
-  }
-  if (!wall && t !== 'high' && tta(ahead) < 0.24 && tta(ahead) > 0 && s.grounded) return act('jump');
-  if (t === 'high' && tta(ahead) < 0.25 && !s.crouching) return act('crouch');
-  return frame();
-}
 
 describe('an endless run', () => {
   test('getting caught ends it; keep going costs points and runs on', () => {
@@ -97,7 +61,7 @@ describe('an endless run', () => {
 
   test('a decent player keeps going for 15 minutes; caught = run over, keep going pays to continue', () => {
     const sim = new RunnerSim({ director: (n) => dealPlace(n, 5) });
-    const mem = { cool: 0 };
+    const bot = makeBot();
     const ev: GameEvent[] = [];
     let overs = 0;
     for (let t = 0; t < 15 * 60; t += DT) {
@@ -107,7 +71,7 @@ describe('an endless run', () => {
         sim.keepGoing();
         expect(sim.score).toBeLessThan(before + 1);
       }
-      sim.step(DT, bot(sim, mem));
+      sim.step(DT, bot(sim));
       ev.push(...sim.drainEvents());
     }
     // eslint-disable-next-line no-console
