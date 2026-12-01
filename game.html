@@ -36,6 +36,11 @@
         <div class="bar"><i id="boostFill"></i></div>
         <span>BOOST<em id="boostHint">SHIFT · TAP</em></span>
       </div>
+      <div class="arms" id="armButtons" hidden>
+        <button data-arm="shield" aria-label="Shield (hold)">🛡<small>SHIELD</small></button>
+        <button data-arm="punch" aria-label="Punch">👊<small>PUNCH</small></button>
+        <button data-arm="out" aria-label="Arms out (hold)">🪽<small>WINGS</small></button>
+      </div>
       <div id="callouts"></div>
       <div class="countdown" id="countdown"></div>
     </div>
@@ -49,8 +54,8 @@
     <section class="screen" id="startScreen">
       <div class="card">
         <p class="eyebrow">Home Sweat Home · first build</p>
-        <h1>Out the door,<br />into the beam.</h1>
-        <p class="lede">Residential Street at full size: vans, salesmen, phone zombies, and a man in a golf cart with a clipboard. Then a saucer shrinks you into a Living Room at 1/30 scale, where the Smart TV is waiting.</p>
+        <h1>Out the door,<br />through the pet door.</h1>
+        <p class="lede">Your street at full size: hedges with people-shaped holes, Grabber nets, a runaway mower and a salesman who won't take no. Then the Agency shrinks you through your own pet door into the living room, where the floor is lava and the Smart TV is waiting.</p>
         <div class="pick" role="radiogroup" aria-label="Runner">
           <button class="who" data-look="man" aria-pressed="true"><i style="background: #2f6fb0"></i>Runner 1<small>blue tee</small></button>
           <button class="who" data-look="woman" aria-pressed="false"><i style="background: #e8664f"></i>Runner 2<small>coral tank</small></button>
@@ -59,8 +64,8 @@
         <button class="ghost" id="startBtn">Invasion: Endless · it gets harder · caught = run over</button>
         <button class="ghost" id="fullBtn">20-minute challenge · warm-up to victory lap, no game over</button>
         <div class="controls">
-          <div><b>Keyboard</b> ← → / A D lanes · ↑ W Space jump · ↓ S crouch · Shift boost / arms up · hold R run in place · P / Esc pause · M music</div>
-          <div><b>Phone</b> swipe ← → lanes · swipe ↑ jump · swipe ↓ crouch (hold to keep low) · tap boost / arms up</div>
+          <div><b>Keyboard</b> ← → / A D lanes · ↑ W Space jump · ↓ S crouch · Shift arms up / boost · hold Q arms out (glide) · hold E shield · F punch · hold R sprint · P / Esc pause · M music</div>
+          <div><b>Phone</b> swipe ← → lanes · swipe ↑ jump · swipe ↓ crouch (hold to keep low) · tap arms up / boost · SHIELD, PUNCH and WINGS buttons</div>
           <div><b>Watch out</b> a hit makes you stumble and the chaser closes in; stumble again while it's on you and you're caught. In the endless run that's the end (or pay to keep going); in the 20-minute challenge it costs points and you run on.</div>
           <div><b>Tips</b> jump on roofs and phone zombies · decline the Cold Brew pitch with arms up · three lost parcels and three lost socks to find</div>
         </div>

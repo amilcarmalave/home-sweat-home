@@ -246,8 +246,25 @@ export interface Runner {
   body: THREE.Group;
   /** Footfalls so far (grounded, running strides); the game plays a step on each. */
   readonly strides: number;
+  /** The two hands (gloves go on these). */
+  readonly hands: THREE.Object3D[];
   /** Advance the run cycle and pose. */
-  animate(dt: number, s: { speed: number; grounded: boolean; crouching: boolean; vy: number; grinding?: boolean; stumble?: number }): void;
+  animate(
+    dt: number,
+    s: {
+      speed: number;
+      grounded: boolean;
+      crouching: boolean;
+      vy: number;
+      grinding?: boolean;
+      stumble?: number;
+      /** Arm pose held: up, out to the sides, or the forearm shield. */
+      arms?: 'up' | 'out' | 'shield' | null;
+      /** Seconds since the last punch. */
+      punch?: number;
+      gliding?: boolean;
+    },
+  ): void;
 }
 
 function capsule(r: number, len: number, mat: THREE.Material): THREE.Mesh {
@@ -358,7 +375,10 @@ export function makeRunner(look: RunnerLook): Runner {
       watch.position.y = -0.22;
       fore.pivot.add(watch);
     }
-    return { upper: upper.pivot, fore: fore.pivot, side };
+    const hand = new THREE.Group();
+    hand.position.y = -0.27;
+    fore.pivot.add(hand);
+    return { upper: upper.pivot, fore: fore.pivot, side, hand };
   });
 
   // The runner runs toward -z; rotate so its face points that way.
@@ -366,10 +386,17 @@ export function makeRunner(look: RunnerLook): Runner {
   let phase = 0;
   let slide = 0;
   let strides = 0;
+  let punches = 0;
+  let lastPunch = 99;
+  /** 0..1 blend from the run cycle into a held arm pose. */
+  let armK = 0;
+  let glideK = 0;
+  let pose: 'up' | 'out' | 'shield' = 'up';
 
   return {
     root,
     body,
+    hands: arms.map((a) => a.hand),
     get strides() {
       return strides;
     },
@@ -440,6 +467,55 @@ export function makeRunner(look: RunnerLook): Runner {
       // Lean into the run; bounce; lie back for the slide.
       hips.rotation.x = -(0.08 + Math.min(0.12, s.speed * 0.005)) * (1 - slide) + 0.85 * slide;
       hips.position.y = 0.95 + (air ? 0 : Math.abs(Math.cos(phase)) * 0.05) - slide * 0.58;
+
+      // Held arm poses blend over the run cycle (the legs keep running).
+      if (s.arms) pose = s.arms;
+      armK += ((s.arms ? 1 : 0) - armK) * Math.min(1, dt * 16);
+      glideK += ((s.gliding ? 1 : 0) - glideK) * Math.min(1, dt * 6);
+      if (armK > 0.01) {
+        arms.forEach((a) => {
+          let ux = 0;
+          let uz = 0;
+          let fx = 0;
+          if (pose === 'up') {
+            ux = 3.0;
+            uz = a.side * -0.3;
+            fx = 0.15;
+          } else if (pose === 'out') {
+            ux = 0.15;
+            uz = a.side * 1.5;
+            fx = 0.05;
+          } else {
+            // Forearms up together in front of the face.
+            ux = 1.35;
+            uz = a.side * -0.55;
+            fx = 1.75;
+          }
+          a.upper.rotation.x += (ux - a.upper.rotation.x) * armK;
+          a.upper.rotation.z += (uz - a.upper.rotation.z) * armK;
+          a.fore.rotation.x += (fx - a.fore.rotation.x) * armK;
+        });
+      }
+      // Gliding: pitch forward, legs trailing, like a flying squirrel.
+      if (glideK > 0.01) {
+        hips.rotation.x += (-0.9 - hips.rotation.x) * glideK;
+        legs.forEach((l, i) => {
+          l.thigh.rotation.x += ((i ? -0.25 : -0.45) - l.thigh.rotation.x) * glideK;
+          l.shin.rotation.x += (-0.35 - l.shin.rotation.x) * glideK;
+        });
+      }
+      // A punch: alternate fists, a quick jab straight ahead.
+      const p = s.punch ?? 99;
+      if (p < lastPunch) punches++;
+      lastPunch = p;
+      if (p < 0.28) {
+        const k = Math.sin((p / 0.28) * Math.PI);
+        const a = arms[punches % 2];
+        a.upper.rotation.x = 0.6 + k * 1.0;
+        a.upper.rotation.z = a.side * -0.15;
+        a.fore.rotation.x = 1.4 - k * 1.3;
+        hips.rotation.y = -a.side * k * 0.35;
+      } else hips.rotation.y = 0;
     },
   };
 }

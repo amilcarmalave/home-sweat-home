@@ -73,6 +73,8 @@ export class ControllerActionSource implements ActionSource {
       effort: Math.max(0, Math.min(1, s.runPace)),
       lane: s.tracked ? this.lane : null,
       tracked: s.tracked,
+      // Arms out, shield and punches need the tracker's arm gestures (not detected yet).
+      arms: s.armsUp ? 'up' : null,
     };
   }
 

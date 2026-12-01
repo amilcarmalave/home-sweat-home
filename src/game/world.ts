@@ -7,7 +7,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { makeAgencyVan, makeMothership, makePowerGear, makePowerPickup, makeRevealHead } from './props';
 import { hasModel, model, pick, play } from './assets';
-import { makeCat, makeChoiceSign, makeFrontDoor, makeRoadworks, makeScanner, makeStalledCar, makeTeddy } from './props';
+import { makeChoiceSign, makeFrontDoor } from './props';
+import { lavaMaterial, makeCatChaser, makeGloves, makeLavaTile, makeMower, makeMoveTile, makePoseWall, makeTvBeam } from './moveProps';
 import { box, makeBillsBoss, makeCar, makeDog, makeFridgeBoss, makeGolfCart, makeLateFee, makeObstacle, makePerson, makePetDoor, makeRoboVac, makeSpecial, makeTvOnStand, std, TvScreen } from './props';
 import { transitionBetween } from './session';
 import { TUNE, type RunnerSim } from './sim';
@@ -928,15 +929,19 @@ export class World {
   private vanAhead = 1.5;
   /** Per-stage moment props (front door, stalled cars, choice signs), rebuilt with the stage. */
   private moments = new THREE.Group();
-  private scanner = makeScanner();
-  private cat = makeCat();
-  private scannerT = -1;
-  private watcher: 'scanner' | 'cat' = 'scanner';
-  private scanLook = 0;
-  /** 0 = behind the runner, 1 = round the side. */
-  private sideK = 0;
+  /** Pose walls by gate id (track gates are built with the stage; the TV's appear as it sends them). */
+  private walls = new Map<number, THREE.Group>();
+  private lavaMat = lavaMaterial();
+  private mower = makeMower();
+  private catChaser = makeCatChaser();
+  /** Where the pursuer is drawn behind you, m. */
+  private pursuerBack = 30;
+  private pursuerX = 0;
+  /** 0..1: the camera pulls back while something chases you, so you can see it. */
+  private pursuitK = 0;
+  private tvBeam = makeTvBeam();
+  private gloves: THREE.Object3D[] = [];
   private wipe = 0;
-  private pushLean = 0;
   private flyer = makeUfo();
   private mother = makeMothership();
   private revealed = false;
@@ -1000,7 +1005,8 @@ export class World {
     this.scene.add(this.hemi, this.sun, this.sun.target, this.ufo, this.sparkles.group);
     this.van.visible = this.mother.visible = false;
     this.flyer.scale.setScalar(2.2);
-    this.scene.add(this.van, this.flyer, this.mother, this.moments, this.scanner, this.cat, this.cat.userData.gaze as THREE.Object3D);
+    this.mower.visible = this.catChaser.visible = false;
+    this.scene.add(this.van, this.flyer, this.mother, this.moments, this.mower, this.catChaser, this.tvBeam);
 
     // Chevrons that light up in a lane when something is coming down it.
     const chevShape = new THREE.Shape();
@@ -1175,28 +1181,18 @@ export class World {
     this.sparkles.burst(new THREE.Vector3(sim.x, sim.y + 0.05, -sim.d), Math.round(4 + hard * 8), sim.stage.setting === 'outdoor' ? '#d9d2c4' : '#e9dcc0', 2);
   }
 
-  /** Props for this stage's moments: your front door at the end, stalled cars, choice signs. */
+  /** Props for this stage's moments: your front door, choice signs, pose walls, lava and floor moves. */
   private buildMoments(sim: RunnerSim, door: boolean) {
     for (const c of [...this.moments.children]) this.moments.remove(c);
+    this.walls.clear();
     if (door) {
       const f = makeFrontDoor();
       f.position.z = -(sim.track.length + TUNE.doorDist + 0.4);
       this.moments.add(f);
     }
+    const bl = sim.track.beatLen;
     for (const m of sim.track.moments) {
-      if (m.kind === 'push') {
-        const teddy = m.who === 'teddy';
-        const car = teddy ? makeTeddy() : makeStalledCar();
-        car.position.z = -(m.z + 0.7);
-        car.userData.moment = m;
-        car.userData.home = m.z + 0.45;
-        this.moments.add(car);
-        for (const lane of [-1, 1]) {
-          const w = teddy ? makeObstacle('bookstack', 1.8) : makeRoadworks();
-          w.position.set(lane * LW, 0, -(m.z + 1.2));
-          this.moments.add(w);
-        }
-      } else if (m.kind === 'choice') {
+      if (m.kind === 'choice') {
         for (const [lane, text, color] of [[-1, m.left, '#2f6fb0'], [1, m.right, '#c0392b']] as const) {
           if (!text) continue;
           const sgn = makeChoiceSign(text, color);
@@ -1204,84 +1200,152 @@ export class World {
           sgn.userData.bob = true;
           this.moments.add(sgn);
         }
+      } else if (m.kind === 'lava') {
+        const step = bl * (m.rate ?? 2);
+        (m.lanes ?? []).forEach((safe, i) => {
+          for (const lane of [-1, 0, 1] as const) {
+            const t = makeLavaTile(step, lane === safe, this.lavaMat);
+            t.position.set(lane * LW, 0, -(m.z + i * step));
+            this.moments.add(t);
+          }
+        });
+      } else if (m.kind === 'dance') {
+        [...(m.steps ?? '')].forEach((mv, i) => {
+          if (mv === '.') return;
+          const t = makeMoveTile(mv);
+          t.position.z = -sim.danceStepZ(m, i);
+          t.userData.dance = { m, i };
+          this.moments.add(t);
+        });
       }
     }
   }
 
-  /** Moments each frame: the pushed car, the scanner sweep, sign arrows. */
+  /** A pose wall for each gate within view (made on demand: the TV sends its own). */
+  private syncWalls(sim: RunnerSim, dt: number) {
+    for (const g of sim.gates) {
+      if (g.z - sim.d > VIEW_AHEAD || this.walls.has(g.id)) continue;
+      const w = makePoseWall(g.pose, g.who);
+      w.position.z = -g.z;
+      w.userData.gate = g;
+      w.userData.t = 0;
+      this.walls.set(g.id, w);
+      this.moments.add(w);
+    }
+    for (const [id, w] of this.walls) {
+      const g = w.userData.gate as import('./sim').Gate;
+      // The TV's walls ride its beam in toward you, out of the screen.
+      if (g.who === 'tv') {
+        const k = THREE.MathUtils.clamp((g.z - sim.d) / 30, 0, 1);
+        w.scale.set(1 - k * 0.6, 1 - k * 0.6, 1);
+      }
+      if (g.done) {
+        w.userData.t += dt;
+        const t = w.userData.t as number;
+        const mat = w.userData.wallMat as THREE.MeshStandardMaterial;
+        if (g.ok) {
+          // You went through it: it bursts outward and fades.
+          w.scale.set(1 + t * 1.5, 1 + t * 0.6, 1);
+          w.position.y = t * 1.5;
+          mat.opacity = Math.max(0, 1 - t * 2.5);
+          mat.transparent = true;
+          mat.emissive.set('#3dff7a');
+          mat.emissiveIntensity = Math.max(0, 1 - t * 3);
+        } else {
+          // Wrong shape: you crash through and it topples behind you.
+          w.rotation.x = Math.min(Math.PI / 2, t * 4);
+          mat.emissive.set('#ff2a2a');
+          mat.emissiveIntensity = Math.max(0, 0.8 - t * 2);
+        }
+        if (t > 1.5 || g.z < sim.d - 30) {
+          this.moments.remove(w);
+          this.walls.delete(id);
+        }
+      }
+    }
+  }
+
+  /** Moments each frame: walls, lava, floor moves, sign arrows, the pursuers, the TV's beam. */
   private renderMoments(sim: RunnerSim, dt: number) {
-    const a = sim.moment;
+    this.syncWalls(sim, dt);
+    // Lava churns.
+    const map = this.lavaMat.map;
+    if (map) map.offset.set(Math.sin(this.time * 0.6) * 0.05, -this.time * 0.15);
+    this.lavaMat.emissiveIntensity = 1 + Math.sin(this.time * 5) * 0.15;
+    const beat = sim.beat;
     for (const o of this.moments.children) {
-      const m = o.userData.moment as import('./content').PlacedMoment | undefined;
       if (o.userData.bob) {
         const arrow = o.getObjectByName('arrow');
         if (arrow) arrow.position.y = 2.8 + Math.sin(this.time * 5) * 0.12;
       }
-      if (!m) continue;
-      const hz = o.userData.hazards as THREE.Mesh[] | undefined;
-      hz?.forEach((h) => (h.visible = Math.floor(this.time * 3) % 2 === 0));
-      if (a?.m === m) o.position.z = -(sim.d + 0.7);
-      else if (sim.d > m.z + 0.5) {
-        // Started: it drives off, quickly.
-        o.userData.v = Math.min(30, ((o.userData.v as number | undefined) ?? 2) + dt * 18);
-        o.position.z -= (o.userData.v as number) * dt;
+      const dance = o.userData.dance as { m: import('./content').PlacedMoment; i: number } | undefined;
+      if (dance) {
+        const mat = o.userData.tileMat as THREE.MeshStandardMaterial;
+        const res = dance.m.results?.[dance.i];
+        // Pulse on the beat; green when hit, red when missed.
+        const pulse = Math.pow(1 - (((beat % 1) + 1) % 1), 3);
+        mat.emissive.set(res === true ? '#3dff7a' : res === false ? '#ff3a3a' : '#ffffff');
+        mat.emissiveIntensity = res === undefined ? 0.45 + pulse * 0.9 : 1.2;
       }
     }
-    // The scanner drops in ahead, sweeps the road, and leaves (indoors: the cat looks up).
-    const freezing = a?.m.kind === 'freeze';
-    if (freezing) {
-      this.scannerT = 0;
-      this.watcher = a!.m.who === 'cat' ? 'cat' : 'scanner';
-    } else if (this.scannerT >= 0) this.scannerT += dt;
-    const out = this.scannerT >= 0 && this.scannerT < 1.6;
-    this.renderCat(sim, dt, freezing && this.watcher === 'cat', out && this.watcher === 'cat');
-    const sc = this.scanner;
-    sc.visible = this.watcher === 'scanner' && (freezing || out);
-    if (sc.visible) {
-      const fan = sc.getObjectByName('fan')!;
-      const eye = sc.getObjectByName('eye') as THREE.Mesh;
-      const eyeMat = eye.material as THREE.MeshStandardMaterial;
-      const arrive = freezing ? THREE.MathUtils.smoothstep(a!.step === 'warn' ? a!.t : 9, 0, 0.9) : 1;
-      const leave = freezing ? 0 : THREE.MathUtils.smoothstep(this.scannerT, 0, 1.4);
-      sc.scale.setScalar(1.8);
-      sc.position.set(0, 4.2 + (1 - arrive) * 6 + leave * 9, -(sim.d + 9) - leave * 10);
-      sc.rotation.y = this.time * 0.8;
-      fan.rotation.y = -sc.rotation.y;
-      fan.scale.setScalar(0.3);
-      // Sweep left to right across the lanes while it looks.
-      if (freezing && a!.step === 'scan') this.scanLook += dt * 2.4;
-      fan.rotation.z = Math.sin(this.scanLook) * 0.6;
-      fan.visible = freezing && a!.step === 'scan';
-      eyeMat.emissive.set(freezing ? '#ff2a2a' : sim.stumbleT > 0 ? '#ff2a2a' : '#3dff7a');
+    this.renderPursuer(sim, dt);
+    // The Smart TV's autoplay beam.
+    const b = sim.boss;
+    const beam = this.tvBeam;
+    beam.visible = b instanceof TvBoss && (b.firing || b.charge > 0.05) && b.state === 'beam';
+    if (beam.visible && b instanceof TvBoss) {
+      const from = -(sim.d + b.gap) + 0.2;
+      const to = -sim.d + 0.4;
+      const len = Math.max(0.1, to - from);
+      const core = beam.userData.core as THREE.Mesh;
+      const halo = beam.userData.halo as THREE.Mesh;
+      const w = b.firing ? 1 + Math.sin(this.time * 40) * 0.1 : b.charge * 0.3;
+      beam.position.set(b.x, 1.5, (from + to) / 2);
+      core.scale.set(w, len, w);
+      halo.scale.set(w * (b.reflected > 0 ? 1.6 : 1), len, w * (b.reflected > 0 ? 1.6 : 1));
+      (core.material as THREE.MeshBasicMaterial).color.set(b.reflected > 0 ? '#fff6a0' : '#9ff4ff');
     }
   }
 
-  /** The cat: rises over its cushion ahead, eyes sweep the rug, sinks back down. */
-  private renderCat(sim: RunnerSim, dt: number, looking: boolean, leaving: boolean) {
-    const c = this.cat;
-    const gaze = c.userData.gaze as THREE.Mesh;
-    c.visible = looking || leaving;
-    gaze.visible = false;
-    if (!c.visible) return;
-    const a = sim.moment;
-    const rise = looking ? THREE.MathUtils.smoothstep(a!.step === 'warn' ? a!.t : 9, 0, 1.0) : 1 - THREE.MathUtils.smoothstep(this.scannerT, 0, 1.2);
-    c.position.set(0, -11 + rise * 11, -(sim.d + 30));
-    const head = c.getObjectByName('head')!;
-    const scanning = looking && a!.step === 'scan';
-    if (scanning) this.scanLook += dt * 2.4;
-    const look = scanning ? Math.sin(this.scanLook) : 0;
-    head.rotation.y = look * 0.35;
-    head.rotation.z = Math.sin(this.time * 0.9) * 0.06;
-    // Pupils: slits while it looks, wide when it spots you.
-    const wide = sim.stumbleT > 0 ? 3 : 1;
-    head.children.filter((o) => o.name === 'pupil').forEach((p) => (p.scale.x = THREE.MathUtils.lerp(p.scale.x, wide, Math.min(1, dt * 8))));
-    // The paw twitches.
-    const paw = c.getObjectByName('pawR')!;
-    paw.position.y = 2.2 + Math.max(0, Math.sin(this.time * 7)) * (scanning ? 0.25 : 0);
-    if (scanning) {
-      gaze.visible = true;
-      gaze.position.set(look * 2.6, 0.04, -(sim.d + 1.5));
-      gaze.scale.setScalar(1 + 0.08 * Math.sin(this.time * 9));
+  /** The mower (outdoors) or Mittens (indoors) behind you while a chase is on. */
+  private renderPursuer(sim: RunnerSim, dt: number) {
+    const p = sim.pursuit;
+    const cat = p?.m.who === 'cat' || (!p && this.catChaser.visible);
+    const obj = cat ? this.catChaser : this.mower;
+    const other = cat ? this.mower : this.catChaser;
+    other.visible = false;
+    // Draw the real gap squeezed into what the camera can see (1.2..6 m behind you).
+    const want = p ? 1.2 + Math.min(1, Math.max(0, (p.gap - 1) / 18)) * 4.8 : 40;
+    this.pursuerBack += (want - this.pursuerBack) * Math.min(1, dt * (p ? 3 : 1));
+    obj.visible = this.pursuerBack < 30 && sim.phase === 'running';
+    if (!obj.visible) return;
+    const t = this.time;
+    // Half a lane to the side, so it never hides you.
+    const side = (sim.x <= 0 ? 1 : -1) * (cat ? 2.6 : 1.3);
+    this.pursuerX += (sim.x + side - this.pursuerX) * Math.min(1, dt * 3);
+    obj.position.set(this.pursuerX, 0, -sim.d + this.pursuerBack);
+    if (cat) {
+      const c = obj.userData.cat as THREE.Group;
+      const head = c.getObjectByName('head')!;
+      head.rotation.y = Math.sin(t * 3) * 0.15;
+      c.position.y = Math.abs(Math.sin(t * 6)) * 0.4;
+      // Paws swat forward in turn; closer = more swatting.
+      const close = p ? 1 - Math.min(1, p.gap / 12) : 0;
+      for (const [i, n] of ['pawL', 'pawR'].entries()) {
+        const paw = c.getObjectByName(n)!;
+        const k = Math.max(0, Math.sin(t * 7 + i * Math.PI));
+        paw.position.set((i ? 1 : -1) * 3.6, 2.2 + k * 3 * (0.4 + close), 3.4 + k * (4 + close * 8));
+      }
+      head.children.filter((o) => o.name === 'pupil').forEach((pp) => (pp.scale.x = 1 + close * 2));
+    } else {
+      for (const w of obj.userData.wheels as THREE.Mesh[]) w.rotation.x -= dt * sim.speed * 3;
+      obj.rotation.z = Math.sin(t * 20) * 0.02;
+      const grass = obj.userData.grass as THREE.Group;
+      for (const g of grass.children) {
+        const s = g.userData.seed as number;
+        const k = (t * 2.5 + s * 0.07) % 1;
+        g.position.set(k * 3, Math.sin(k * Math.PI) * 1.4 + (s % 3) * 0.1, (s % 5) * 0.2 - 0.4 + k * 1.5);
+      }
     }
   }
 
@@ -1291,9 +1355,7 @@ export class World {
     const d = sim.d;
     const early = sim.d - sim.stage.runway;
     // The van rides alongside on the left for the opening lines and on breathers, then peels off ahead.
-    const want = (ch?.van && early < 90) || (sim.section?.breather && !sim.inBoss) ? 1.5 : 70;
-    // Coming back for a breather: it catches up from behind rather than reversing toward you.
-    if (want < 10 && this.vanAhead >= 65) this.vanAhead = -30;
+    const want = ch?.van && early < 90 ? 1.5 : 70;
     this.vanAhead += THREE.MathUtils.clamp((want - this.vanAhead) * 0.8, -7, 7) * dt;
     this.van.visible = sim.phase === 'running' && this.vanAhead > -25 && this.vanAhead < 65;
     if (this.van.visible) this.van.position.set(-5.0, 0, -(d + this.vanAhead));
@@ -1324,6 +1386,11 @@ export class World {
       s.add(head);
     }
 
+  }
+
+  /** A punch: a little camera jolt forward. */
+  punched() {
+    this.camDip = Math.max(this.camDip, 0.06);
   }
 
   /** Swing the mallet. */
@@ -1488,6 +1555,8 @@ export class World {
       for (const r of dr.userData.rotors as THREE.Mesh[]) r.rotation.y += dt * 40;
     }
     if (u.key) (u.key as THREE.Mesh).rotation.z += dt * 8;
+    // Nets and contracts spin as they fly at you.
+    if (u.spin && !o.smashed) (u.spin as THREE.Object3D).rotation.z += dt * 7;
     if (u.ufo && !o.smashed) {
       (u.ufo as THREE.Object3D).rotation.y += dt * 3;
       (u.beam as THREE.Mesh).scale.x = (u.beam as THREE.Mesh).scale.z = 1 + Math.sin(t * 12) * 0.06;
@@ -1766,14 +1835,13 @@ export class World {
     const lean = THREE.MathUtils.clamp(-sim.lateralV * 0.015, -0.14, 0.14);
     this.roll += (lean - this.roll) * Math.min(1, dt * 12);
     r.rotation.y = spin + THREE.MathUtils.clamp(-sim.lateralV * 0.02, -0.25, 0.25);
-    // Lean into a push.
-    this.pushLean += ((sim.moment?.m.kind === 'push' ? -0.42 : 0) - this.pushLean) * Math.min(1, dt * 8);
-    r.rotation.x = this.kick * 0.25 + this.pushLean;
+    r.rotation.x = this.kick * 0.25;
     r.rotation.z = this.roll;
-    // Frozen while the scanner looks: a statue, mid-stride.
-    const statue = sim.moment?.m.kind === 'freeze' && sim.speed < 0.5;
     if (!paused) {
-      this.runner.animate(statue ? 0 : dt, {
+      this.runner.animate(dt, {
+        arms: sim.phase === 'running' ? sim.arms : null,
+        punch: sim.time - sim.lastPunchT,
+        gliding: sim.gliding,
         speed: sim.phase === 'running' || sim.phase === 'beam' ? sim.speed : 0,
         grounded: sim.grounded || sim.phase === 'countdown',
         crouching: sim.crouching,
@@ -1784,10 +1852,20 @@ export class World {
       if (sim.grinding && Math.random() < 0.7) this.sparkles.burst(new THREE.Vector3(sim.x, sim.y + 0.05, -d + 0.2), 2, '#ffb347', 2.5);
     }
     r.visible = !(sim.invulnT > 0 && Math.floor(this.time * 16) % 3 === 0);
-    // The active power-up, worn or ridden.
+    // The active power-up, worn or ridden (boxing gloves go on your hands).
     if (this.gearKind !== sim.power) {
       if (this.gear) r.remove(this.gear);
-      this.gear = sim.power ? makePowerGear(sim.power) : null;
+      for (const gl of this.gloves) gl.parent?.remove(gl);
+      this.gloves = [];
+      this.gear = sim.power && sim.power !== 'gloves' ? makePowerGear(sim.power) : null;
+      if (sim.power === 'gloves') {
+        for (const h of this.runner.hands) {
+          const gl = makeGloves(true);
+          gl.scale.setScalar(0.62);
+          h.add(gl);
+          this.gloves.push(gl);
+        }
+      }
       this.gearKind = sim.power;
       if (this.gear) r.add(this.gear);
     }
@@ -1806,28 +1884,17 @@ export class World {
     const bossBack = sim.boss && !sim.boss.done ? 1.2 : 0;
     // Pull back a little as the pace builds, so there's time to read the track at minute 15.
     const paceBack = (sim.paceMult - 1) * 4;
+    // Chased: pull back and up so you can see what's behind you.
+    if (!paused) this.pursuitK += ((sim.pursuit ? 1 : 0) - this.pursuitK) * Math.min(1, dt * 1.5);
+    const chaseBack = THREE.MathUtils.smoothstep(this.pursuitK, 0, 1);
     const cs = 0.15 + 0.85 * shrink;
-    const back = ((this.portrait ? 7.8 : 6.4) + bossBack + paceBack) * cs + (sim.transition === 'shrink' ? 0 : beaming * 5);
-    const up = ((this.portrait ? 3.9 : 3.2) + bossBack * 0.4 + paceBack * 0.25) * cs + (sim.transition === 'shrink' ? 0 : beaming * 1.5);
+    const back = ((this.portrait ? 7.8 : 6.4) + bossBack + paceBack + chaseBack * 4.5) * cs + (sim.transition === 'shrink' ? 0 : beaming * 5);
+    const up = ((this.portrait ? 3.9 : 3.2) + bossBack * 0.4 + paceBack * 0.25 + chaseBack * 1.6) * cs + (sim.transition === 'shrink' ? 0 : beaming * 1.5);
     // Follow the surface you're on (roofs) more than the jump arc, so jumps still read as jumps.
     if (!paused) this.camDip = Math.max(0, this.camDip - dt * 1.6);
     const surfaceY = sim.grounded ? sim.y : Math.min(sim.y, sim.groundH + 1);
     const target = new THREE.Vector3(sim.x * 0.6 + sim.lane * LW * 0.1, up + surfaceY * 0.85 + (sim.y - surfaceY) * 0.35 + lift * 0.5 - this.camDip, -d + back);
     const look = new THREE.Vector3(sim.x * 0.7 + sim.lane * LW * 0.15, 1.3 * cs + surfaceY * 0.85 + (sim.y - surfaceY) * 0.3 + lift * 0.5 - this.camDip * 0.5, -d - 9 * cs);
-    // Side view: the camera swings round to the right of the road, you run left to right.
-    if (!paused) this.sideK += ((sim.sideView ? 1 : 0) - this.sideK) * Math.min(1, dt * 2.2);
-    const sk = THREE.MathUtils.smoothstep(this.sideK, 0, 1);
-    if (sk > 0.001) {
-      // High and nearly level, so the bottom of the frame still lands on road past the cutaway.
-      target.lerp(new THREE.Vector3(9, 4.2 + surfaceY * 0.7, -d - 3.4), sk);
-      look.lerp(new THREE.Vector3(0, 3.7 + surfaceY * 0.7, -d - 3.4), sk);
-    }
-    // Round the side, cut away the near roadside like a diorama.
-    const near = 0.1 + 4.4 * THREE.MathUtils.smoothstep(this.sideK, 0.75, 1);
-    if (Math.abs(this.camera.near - near) > 0.01) {
-      this.camera.near = near;
-      this.camera.updateProjectionMatrix();
-    }
     if (this.camPos.lengthSq() === 0 || Math.abs(this.camPos.z - target.z) > 30) {
       this.camPos.copy(target);
       this.camLook.copy(look);
@@ -1848,7 +1915,7 @@ export class World {
     this.sky.position.copy(this.camera.position);
     const baseFov = this.portrait ? 78 : 62;
     const speedOver = Math.max(0, sim.speed / sim.stage.baseSpeed - 1);
-    const want = baseFov + (sim.boosting ? 12 : 0) + Math.min(10, speedOver * 14) - sk * 10;
+    const want = baseFov + (sim.boosting ? 12 : 0) + Math.min(10, speedOver * 14) + (sim.gliding ? 6 : 0);
     if (Math.abs(this.camera.fov - want) > 0.05) {
       this.camera.fov += (want - this.camera.fov) * Math.min(1, dt * 4);
       this.camera.updateProjectionMatrix();

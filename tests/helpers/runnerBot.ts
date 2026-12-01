@@ -1,4 +1,4 @@
-import type { ActionFrame, GameAction } from '../../src/input/actions';
+import type { ActionFrame, ArmPose, GameAction } from '../../src/input/actions';
 import { BillsBoss, FridgeBoss, JumboBoss, SalesmanBoss, TvBoss } from '../../src/game/boss';
 import type { RunnerSim } from '../../src/game/sim';
 
@@ -12,10 +12,64 @@ export function makeBot(effort = 0.3) {
   };
   const toward = (s: RunnerSim, lane: number) => (lane < s.lane ? act('laneLeft', 8) : lane > s.lane ? act('laneRight', 8) : null);
 
-  return (s: RunnerSim): ActionFrame => {
-    // Moments: hold still while the scanner looks, run in place flat out to push.
-    if (s.moment) return { ...frame(), effort: s.moment.m.kind === 'freeze' ? 0 : 1 };
+  /** The moves: poses, shield, punch, sprint, lava lanes, gliding, copying power-ups. */
+  const moves = (s: RunnerSim): { arms: ArmPose | null; effort: number; act?: ActionFrame } => {
+    let arms: ArmPose | null = null;
+    let eff = effort;
+    if (s.phase !== 'running') return { arms, effort: eff };
+    if (s.pursuit) eff = 1;
+    const b = s.boss && !s.boss.done ? s.boss : null;
+    // Falling from a height: glide.
+    if (!s.grounded && s.vy < 0 && s.y - s.groundH > 1.2) arms = 'out';
+    // Copy a power-up's move.
+    if (s.mimic) {
+      if (s.mimic.need === 'punch') return { arms, effort: eff, act: mem.cool-- > 0 ? undefined : act('punch', 3) };
+      arms = s.mimic.need === 'crouch' ? null : s.mimic.need;
+    }
+    // A pose wall coming up: strike its pose.
+    const gate = s.gates.find((g) => !g.done && g.z > s.d - 0.1 && g.z - s.d < Math.max(3, s.speed * 0.3));
+    if (gate) {
+      if (gate.pose === 'crouch') return { arms, effort: eff, act: s.crouching ? undefined : act('crouch', 2) };
+      arms = gate.pose;
+    }
+    // Shield: anything shieldable about to reach you, or the TV's beam on your lane.
+    const tta = (o: { z: number; vz: number }) => (o.z - s.d) / Math.max(1, s.speed - o.vz);
+    if (s.dyn.some((o) => o.def.shield && !o.smashed && !o.hit && o.lane === s.lane && tta(o) < 0.45 && o.z + o.len > s.d - 0.5)) arms = 'shield';
+    if (b instanceof TvBoss && b.state === 'beam' && b.lane === s.lane && (b.charge > 0.6 || b.firing)) arms = 'shield';
+    // Punch: the salesman's pen, or something breakable right ahead.
+    if (mem.cool <= 0) {
+      if (b instanceof SalesmanBoss && b.state === 'pen' && b.penOut > 0.6 && Math.abs(b.lane - s.lane) === 1) return { arms, effort: eff, act: act('punch', 8) };
+      const breakable = [...s.track.obstacles.filter((o) => o.z < s.d + 4), ...s.dyn].find(
+        (o) => (o.def.punch || s.power === 'gloves') && !o.smashed && !o.hit && o.lane === s.lane && o.z - s.d < 2.6 && o.z - s.d > 0 && !o.def.ride && !o.def.ramp && !o.def.roof && !o.def.vehicle,
+      );
+      if (breakable) return { arms, effort: eff, act: act('punch', 3) };
+      // The floor is lava: get to the safe lane (the next one, near the end of a step).
+      const lv = s.lava;
+      if (lv) {
+        const step = s.track.beatLen * (lv.m.rate ?? 2);
+        const i = Math.floor((s.d - lv.m.z) / step);
+        const into = (s.d - lv.m.z) / step - i;
+        const lanes = lv.m.lanes ?? [];
+        const want = into > 0.7 && i + 1 < lanes.length ? lanes[i + 1] : lanes[i];
+        const mv = want !== undefined && toward(s, want);
+        if (mv) return { arms, effort: eff, act: { ...mv, events: mv.events } };
+      }
+      // Before the lava starts, line up on its first safe lane.
+      const nextLava = s.track.moments.find((m) => m.kind === 'lava' && m.z > s.d && m.z - s.d < 10);
+      if (nextLava?.lanes) {
+        const mv = toward(s, nextLava.lanes[0]);
+        if (mv) return { arms, effort: eff, act: mv };
+      }
+    }
+    return { arms, effort: eff };
+  };
+
+  const decide = (s: RunnerSim): ActionFrame => {
     if (s.phase !== 'running' || mem.cool-- > 0) return frame();
+    // Stay out of the salesman's lane while he's beside you with the pen.
+    const sb = s.boss;
+    if (sb instanceof SalesmanBoss && !sb.done && sb.state === 'pen' && sb.lane === s.lane) return act(s.lane < 1 ? 'laneRight' : 'laneLeft', 8);
+    if (s.lava) return frame();
     const b = s.boss;
     if (b && !b.done) {
       if (b instanceof SalesmanBoss) {
@@ -70,5 +124,11 @@ export function makeBot(effort = 0.3) {
     if (!wall && t !== 'high' && tta(ahead) < 0.24 && tta(ahead) > 0 && s.grounded) return act('jump');
     if (t === 'high' && tta(ahead) < 0.25 && !s.crouching) return act('crouch');
     return frame();
+  };
+
+  return (s: RunnerSim): ActionFrame => {
+    const m = moves(s);
+    const out = m.act ?? decide(s);
+    return { ...out, arms: m.arms, effort: Math.max(out.effort, m.effort) };
   };
 }

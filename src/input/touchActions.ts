@@ -1,4 +1,4 @@
-import { ActivityEffort, type ActionFrame, type ActionSource, type GameAction, type GameActionEvent } from './actions';
+import { ActivityEffort, type ActionFrame, type ActionSource, type ArmPose, type GameAction, type GameActionEvent } from './actions';
 
 export interface TouchOptions {
   /** Minimum travel in CSS px for a swipe. */
@@ -94,7 +94,7 @@ export class TouchActions implements ActionSource {
   poll(now: number): ActionFrame {
     const events = this.events;
     this.events = [];
-    return { events, crouchHeld: this.crouchPointer !== null, effort: this.activity.read(now), lane: null, tracked: true };
+    return { events, crouchHeld: this.crouchPointer !== null, effort: this.activity.read(now), lane: null, tracked: true, arms: null };
   }
 
   dispose(): void {
@@ -104,5 +104,57 @@ export class TouchActions implements ActionSource {
     this.el.removeEventListener('pointercancel', this.onCancel);
     this.tracks.clear();
     this.events = [];
+  }
+}
+
+/**
+ * On-screen arm buttons for touch play: hold SHIELD or WINGS (arms out), tap PUNCH.
+ * Each button is any element with `data-arm="shield" | "out" | "punch"`.
+ */
+export class ArmButtons implements ActionSource {
+  readonly id = 'touch';
+  private readonly down = new Map<number, ArmPose>();
+  private events: GameActionEvent[] = [];
+  private readonly offs: (() => void)[] = [];
+
+  constructor(buttons: Iterable<HTMLElement>) {
+    for (const b of buttons) {
+      const arm = b.dataset.arm;
+      const onDown = (e: PointerEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        b.classList.add('on');
+        if (arm === 'punch') this.events.push({ action: 'punch', t: performance.now(), source: this.id });
+        else this.down.set(e.pointerId, arm as ArmPose);
+      };
+      const onUp = (e: PointerEvent) => {
+        e.stopPropagation();
+        b.classList.remove('on');
+        this.down.delete(e.pointerId);
+      };
+      b.addEventListener('pointerdown', onDown);
+      b.addEventListener('pointerup', onUp);
+      b.addEventListener('pointercancel', onUp);
+      b.addEventListener('pointerleave', onUp);
+      this.offs.push(() => {
+        b.removeEventListener('pointerdown', onDown);
+        b.removeEventListener('pointerup', onUp);
+        b.removeEventListener('pointercancel', onUp);
+        b.removeEventListener('pointerleave', onUp);
+      });
+    }
+  }
+
+  poll(): ActionFrame {
+    const events = this.events;
+    this.events = [];
+    const held = [...this.down.values()];
+    const arms = held.includes('shield') ? 'shield' : held.includes('out') ? 'out' : null;
+    return { events, crouchHeld: false, effort: 0, lane: null, tracked: true, arms };
+  }
+
+  dispose(): void {
+    this.offs.forEach((f) => f());
+    this.down.clear();
   }
 }

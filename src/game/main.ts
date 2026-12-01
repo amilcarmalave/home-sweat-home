@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 import { ActionHub, type ActionFrame } from '../input/actions';
 import { KeyboardActions } from '../input/keyboardActions';
-import { TouchActions } from '../input/touchActions';
+import { ArmButtons, TouchActions } from '../input/touchActions';
 import type { RunnerLook } from './art';
 import type { Prompt } from './boss';
 import { Music } from './music';
@@ -9,7 +9,7 @@ import { preloadModels } from './assets';
 import { dealPlace, patternStage } from './dealer';
 import { SESSIONS, type SessionDef } from './session';
 import { RADIO_POOLS, SPEAKER, storyStage } from './story';
-import type { RadioLine } from './content';
+import type { Pose, RadioLine } from './content';
 import { RunnerSim, TUNE, type GameEvent, type WordTone } from './sim';
 import { sfx } from './sfx';
 import { World } from './world';
@@ -24,6 +24,10 @@ const params = new URLSearchParams(location.search);
 
 // ---------- input: one hub, many adapters ----------
 const hub = new ActionHub().add(new KeyboardActions(window)).add(new TouchActions(play));
+// Touch: on-screen buttons for the arm moves (shield, punch, arms out).
+const armButtons = document.getElementById('armButtons')!;
+hub.add(new ArmButtons(armButtons.querySelectorAll<HTMLElement>('button')));
+armButtons.hidden = !matchMedia('(pointer: coarse)').matches;
 // The camera tracker slots in here later as a third adapter:
 //   hub.add(new ControllerActionSource(new PoseActionDetector(...), 'camera'));
 
@@ -61,12 +65,13 @@ let fps = 60;
 /** The input the player used last: hints name only its controls. */
 type InputKind = 'keyboard' | 'touch' | 'camera';
 let inputKind: InputKind = matchMedia('(pointer: coarse)').matches ? 'touch' : 'keyboard';
-const CONTROLS: Record<InputKind, Record<'jump' | 'arms' | 'boost' | 'crouch', string>> = {
-  keyboard: { jump: 'Space', arms: 'Shift', boost: 'Shift', crouch: 'S' },
-  touch: { jump: 'Swipe up', arms: 'Tap', boost: 'Tap', crouch: 'Swipe down' },
-  camera: { jump: 'Jump', arms: 'Arms up', boost: 'Arms up', crouch: 'Crouch' },
+type Control = 'jump' | 'arms' | 'boost' | 'crouch' | 'out' | 'shield' | 'punch' | 'sprint';
+const CONTROLS: Record<InputKind, Record<Control, string>> = {
+  keyboard: { jump: 'Space', arms: 'Shift', boost: 'Shift', crouch: 'S', out: 'Q', shield: 'E', punch: 'F', sprint: 'R' },
+  touch: { jump: 'Swipe up', arms: 'Tap', boost: 'Tap', crouch: 'Swipe down', out: 'Hold WINGS', shield: 'Hold SHIELD', punch: 'Tap PUNCH', sprint: 'Tap fast' },
+  camera: { jump: 'Jump', arms: 'Arms up', boost: 'Arms up', crouch: 'Crouch', out: 'Arms out', shield: 'Forearms up', punch: 'Punch', sprint: 'Run hard' },
 };
-const control = (a: 'jump' | 'arms' | 'boost' | 'crouch') => CONTROLS[inputKind][a];
+const control = (a: Control) => CONTROLS[inputKind][a];
 function noteInput(f: ActionFrame) {
   const src = f.events[f.events.length - 1]?.source;
   if (!src) return;
@@ -321,21 +326,54 @@ function renderBubbles() {
   }
 }
 
-/** Arms-up prompt: a pose set piece ahead, or the boss's window. */
-const MOMENT_PROMPTS = {
-  freeze: { keyboard: 'Hands off the keys. Hold still!', touch: 'Hands off. Hold still!', camera: 'FREEZE. Not a muscle.' },
-  push: { keyboard: 'Hold <kbd>R</kbd> or mash keys to push!', touch: 'Tap tap tap to push!', camera: 'Run in place, hard!' },
+const POSE_PROMPT: Record<Pose, Prompt> = {
+  up: { action: 'arms', text: 'Arms up: fit the shape!' },
+  out: { action: 'out', text: 'Arms out: fit the shape!' },
+  shield: { action: 'shield', text: 'Shield up: fit the shape!' },
+  crouch: { action: 'crouch', text: 'Crouch: fit the shape!' },
 };
+const MOVE_PROMPT: Record<string, Prompt> = {
+  L: { action: null, text: '◀ Step left on the beat' },
+  R: { action: null, text: 'Step right on the beat ▶' },
+  J: { action: 'jump', text: 'on the beat' },
+  C: { action: 'crouch', text: 'on the beat' },
+  P: { action: 'punch', text: 'on the beat' },
+  U: { action: 'arms', text: 'on the beat' },
+  O: { action: 'out', text: 'on the beat' },
+  S: { action: 'shield', text: 'on the beat' },
+};
+const MIMIC_PROMPT: Record<string, Prompt> = {
+  out: { action: 'out', text: 'Copy it: arms out to fly!' },
+  punch: { action: 'punch', text: 'Copy it: throw a punch!' },
+  up: { action: 'arms', text: 'Copy it: power pose, arms up!' },
+};
+/** What to do right now: the most urgent move first. */
 function currentPrompt(): Prompt | null {
   if (sim.phase !== 'running') return null;
-  const a = sim.moment;
-  if (a) return { action: null, text: a.m.kind === 'freeze' ? (a.step === 'warn' ? 'Scanner incoming…' : MOMENT_PROMPTS.freeze[inputKind]) : MOMENT_PROMPTS.push[inputKind] };
+  if (sim.mimic) return MIMIC_PROMPT[sim.mimic.need];
+  // Falling from a height: arms out to glide.
+  if (!sim.grounded && !sim.gliding && sim.vy < 0 && sim.y - sim.groundH > 2.5 && sim.power !== 'plane') return { action: 'out', text: 'Arms out: GLIDE!' };
+  if (sim.gliding) return { action: 'out', text: 'Keep them out…' };
+  if (sim.boss?.prompt && !sim.boss.done) return sim.boss.prompt;
+  const gate = sim.gates.find((g) => !g.done && g.z > sim.d && g.z - sim.d < 40);
+  if (gate) return POSE_PROMPT[gate.pose];
+  if (sim.pursuit) return { action: 'sprint', text: sim.pursuit.gap < 7 ? 'SPRINT! It’s right behind you!' : 'Sprint: run in place hard!' };
+  if (sim.lava) return { action: null, text: 'The floor is lava! Stay on the blue lane' };
+  const dn = sim.dance;
+  if (dn) {
+    const mv = (dn.m.steps ?? '').slice(dn.idx).replace(/^\.+/, '')[0];
+    if (mv) return MOVE_PROMPT[mv];
+  }
   for (const m of sim.track.moments) {
     const gap = m.z - sim.d;
     if (gap > 45) break;
     if (gap > 0 && m.kind === 'choice') return { action: null, text: 'Answer with your feet: pick a lane' };
+    if (gap > 0 && gap < 25 && m.kind === 'lava') return { action: null, text: 'Lava ahead! Watch for the blue lane' };
+    if (gap > 0 && gap < 30 && m.kind === 'dance') return { action: null, text: 'Floor moves ahead: hit them on the beat' };
   }
-  if (sim.boss?.prompt && !sim.boss.done) return sim.boss.prompt;
+  const ahead = [...sim.dyn, ...sim.track.obstacles.filter((o) => o.z < sim.d + 30)].filter((o) => !o.smashed && !o.hit && o.z > sim.d - 0.5);
+  if (ahead.some((o) => o.def.shield && Math.abs(o.lane - sim.lane) <= 0 && o.z - sim.d < 30)) return { action: 'shield', text: 'Shield! Block it' };
+  if (ahead.some((o) => o.def.punch && o.lane === sim.lane && o.z - sim.d < 18)) return { action: 'punch', text: 'Punch through!' };
   for (const o of sim.track.obstacles) {
     const gap = o.z - sim.d;
     if (gap > TUNE.poseRange) break;
@@ -389,8 +427,13 @@ function renderHud() {
   el.sizeChip.textContent = s.sizeLabel;
   el.sizeChip.className = `chip sz ${s.setting === 'outdoor' ? 'out' : 'in'}`;
   const chasing = sim.chase > 0 || sim.caughtT > 0;
-  el.chaser.hidden = !chasing;
-  if (chasing) {
+  const pu = sim.pursuit;
+  el.chaser.hidden = !chasing && !pu;
+  if (pu && !chasing) {
+    el.chaserName.textContent = `${pu.m.who === 'cat' ? 'Mittens' : 'Runaway mower'}: sprint!`;
+    el.chaserFill.style.width = `${Math.max(0, Math.min(1, 1 - (pu.gap - 1.2) / 20)) * 100}%`;
+    el.chaser.classList.toggle('hot', pu.gap < 7);
+  } else if (chasing) {
     el.chaserName.textContent = sim.caughtT > 0 ? `${sim.chaserName} got you!` : `${sim.chaserName} is on you: run clean!`;
     el.chaserFill.style.width = `${(sim.caughtT > 0 ? 1 : sim.chase) * 100}%`;
     el.chaser.classList.toggle('hot', sim.chase > 0.6);
@@ -443,7 +486,7 @@ function renderHud() {
   const pw = $('power');
   pw.hidden = !sim.power;
   if (sim.power) {
-    $('powerName').textContent = { umbrella: 'Big Umbrella · glide', cart: 'Cart ride · smash', magnet: 'Coupon magnet', suit: 'Agent suit · ×2, uncatchable', plane: 'Paper airplane', mallet: 'Agency mallet · arms up to bonk' }[sim.power];
+    $('powerName').textContent = { umbrella: 'Big Umbrella · glide', cart: 'Cart ride · smash', magnet: 'Coupon magnet', suit: 'Agent suit · ×2, uncatchable', plane: 'Paper airplane', mallet: 'Agency mallet · arms up to bonk', gloves: 'Boxing gloves · punch anything' }[sim.power];
     $('powerFill').style.width = `${(sim.powerT / sim.powerMax) * 100}%`;
   }
   const warned = world.warnedLanes();
@@ -556,35 +599,65 @@ function feedback(events: GameEvent[]) {
       case 'sectionStart':
         say(sim.stage.chapter?.onSection?.[e.id.replace(/~.*$/, '')]);
         break;
-      case 'freeze': {
-        const ml = sim.stage.chapter?.moments;
-        if (e.step === 'warn') {
-          say(ml?.freeze, true);
-          sfx.chaser();
-        } else if (e.step === 'scan') sfx.radio();
-        else if (e.step === 'clear') {
-          say(ml?.cleared, true);
-          sfx.pose();
-        } else say(ml?.spotted, true);
-        break;
-      }
-      case 'push': {
-        const ml = sim.stage.chapter?.moments;
-        if (e.step === 'start') say(ml?.push, true);
-        else if (e.step === 'help') say(ml?.pushHelp, true);
-        else {
-          say(ml?.pushed, true);
-          sfx.special();
-        }
-        break;
-      }
       case 'choice':
         say(sim.stage.chapter?.choices?.[e.id]?.[e.pick + 1], true);
         if (e.label) sfx.bonus();
         break;
-      case 'sideView':
-        if (e.on) say(sim.stage.chapter?.moments?.side);
-        sfx.close();
+      case 'gate':
+        if (e.ok) {
+          sfx.pose();
+          if (Math.random() < 0.4) say(sim.stage.chapter?.moments?.poseOk);
+        } else say(sim.stage.chapter?.moments?.poseFail, true);
+        break;
+      case 'pursuit': {
+        const ml = sim.stage.chapter?.moments;
+        if (e.step === 'start') {
+          say(ml?.chase, true);
+          sfx.chaser();
+        } else if (e.step === 'close') say(ml?.chaseClose, true);
+        else if (e.step === 'escaped') {
+          say(ml?.chaseEscaped, true);
+          sfx.special();
+        }
+        break;
+      }
+      case 'lava':
+        if (e.step === 'start') say(sim.stage.chapter?.moments?.lava, true);
+        else if (e.step === 'burn') say(sim.stage.chapter?.moments?.lavaBurn, true);
+        else if (e.step === 'end') say(sim.stage.chapter?.moments?.lavaDone);
+        else sfx.close();
+        break;
+      case 'beatStep':
+        if (e.ok) {
+          callout(`${e.streak > 1 ? `ON BEAT ×${e.streak}` : 'ON BEAT'} <em>+${e.points}</em>`, 'small');
+          sfx.pose();
+          if (e.streak === 1 && (sim.dance?.hits ?? 0) <= 1) say(sim.stage.chapter?.moments?.dance);
+        } else callout('MISSED', 'bad small');
+        break;
+      case 'danceEnd':
+        say(sim.stage.chapter?.moments?.danceDone);
+        callout(`Floor moves ${e.hits}/${e.total}`);
+        break;
+      case 'blocked':
+        sfx.smash();
+        world.pop(e.lane, e.z, e.y);
+        callout(`BLOCKED <em>+${e.points}</em>`, 'small');
+        if (Math.random() < 0.25) say(sim.stage.chapter?.moments?.blocked);
+        break;
+      case 'punch':
+        world.punched();
+        if (!e.hit) sfx.jump();
+        else if (Math.random() < 0.2) say(sim.stage.chapter?.moments?.punch);
+        break;
+      case 'glide':
+        if (e.on) {
+          say(sim.stage.chapter?.moments?.glide);
+          sfx.special();
+        }
+        break;
+      case 'mimic':
+        if (e.step === 'ask') say(sim.stage.chapter?.moments?.mimic, true);
+        else if (e.step === 'done') sfx.special();
         break;
       case 'goal':
         callout(`${e.label}: done <em>+${e.points}</em>`);

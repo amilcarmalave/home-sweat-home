@@ -59,6 +59,10 @@ export interface ObstacleKind {
   /** Arms up (the boost action) while it's ahead clears it. */
   /** `prompt` is the goal; the HUD adds the control (Shift / tap / arms up). */
   pose?: { points: number; label: string; prompt: string };
+  /** Flies at you across every lane: hold the arm shield to block it. Jumping won't clear it. */
+  shield?: boolean;
+  /** Punch it to smash it (cardboard, cards). Running into it unpunched is a hit. */
+  punch?: boolean;
   enter?: Entrance;
   /** Short slow-motion when you come off it after a ride. */
   slowmo?: boolean;
@@ -116,6 +120,16 @@ export const KINDS = {
   armrest: { type: 'block', len: 14, top: 2.9, ride: true, bonus: 200, bonusLabel: 'ALONG THE ARMREST', label: 'Sofa armrest' },
   shelf: { type: 'block', len: 8, top: 2.9, roof: true, ride: true, bonus: 100, bonusLabel: 'SHELF RUN', label: 'Low shelf' },
   tightrope: { type: 'low', len: 10, top: 1.45, ride: true, grind: true, label: 'Charger-cable tightrope' },
+  // Big platforms: whole roofs and shelf tops (three lanes wide, 5.8 m up). Jump off the end and glide.
+  roofTop: { type: 'block', len: 20, top: 5.8, ride: true, bonus: 200, bonusLabel: 'ROOFTOPS', label: 'Rooftop' },
+  shelfTop: { type: 'block', len: 20, top: 5.8, ride: true, bonus: 200, bonusLabel: 'TOP SHELF', label: 'Bookshelf' },
+  chimney: { type: 'block', len: 1.2, top: 1.7, label: 'Chimney' },
+  // Things you shield against or punch through.
+  net: { type: 'block', len: 0.4, top: 2.4, shield: true, label: 'Grabber net' },
+  dart: { type: 'block', len: 0.5, top: 2.4, shield: true, label: 'Foam dart' },
+  contract: { type: 'block', len: 0.3, top: 2.4, shield: true, label: 'Contract' },
+  decoy: { type: 'block', len: 0.5, top: 2.1, punch: true, label: 'Cardboard Grabber', bubble: ['I AM A REAL HUMAN', 'HELLO NEIGHBOUR', 'NOT A DECOY'] },
+  cardwall: { type: 'block', len: 0.6, top: 2.2, punch: true, label: 'House of cards' },
   // ----- Downtown: "Ads & crowds" -----
   billboard: { type: 'high', len: 0.4, bottom: 1.15, label: 'Swinging billboard', clearWord: 'DUCKED THE DEAL' },
   march: {
@@ -194,7 +208,10 @@ export function kindOf(id: KindId): ObstacleKind {
 export type SpecialKind = 'parcel' | 'sock';
 
 /** Power-ups of our own: umbrella glide, cart ride, coupon magnet, agent suit, paper airplane. */
-export type PowerKind = 'umbrella' | 'cart' | 'magnet' | 'suit' | 'plane' | 'mallet';
+export type PowerKind = 'umbrella' | 'cart' | 'magnet' | 'suit' | 'plane' | 'mallet' | 'gloves';
+
+/** Power-ups you switch on by copying a move: the paper plane (arms out), boxing gloves (punch), the agent suit (arms up). */
+export const MIMIC: Partial<Record<PowerKind, Pose | 'punch'>> = { plane: 'out', gloves: 'punch', suit: 'up' };
 
 export interface PlacedPower {
   id: number;
@@ -205,21 +222,35 @@ export interface PlacedPower {
   kind: PowerKind;
 }
 
+/** A body pose a gate asks for: arms up, arms out, the arm shield, or a crouch. */
+export type Pose = 'up' | 'out' | 'shield' | 'crouch';
+
 /**
- * Moments break the run with a different move:
- * freeze — a scanner sweeps the street: stop dead and hold still until it passes.
- * push   — something blocks the road: run in place hard to shove it clear.
- * choice — two signs over the side lanes: the lane you're in answers.
- * side   — the camera swings round to the side: one lane, jump and duck only.
+ * Moments ask for a different move than dodging, always at full running speed:
+ * pose    — a wall across the road with a cut-out: strike its pose to go through.
+ * pursuit — something chases you: run in place hard (sprint) to stay ahead.
+ * lava    — the floor is lava: one lane is safe at a time, and it moves on the beat.
+ * dance   — moves on the floor, one per beat: hit them on the beat.
+ * choice  — two signs over the side lanes: the lane you're in answers.
  */
-export type MomentKind = 'freeze' | 'push' | 'choice' | 'side';
+export type MomentKind = 'pose' | 'pursuit' | 'lava' | 'dance' | 'choice';
+
+export type MomentWho = 'laser' | 'hedge' | 'cardboard' | 'blanket' | 'tv' | 'mower' | 'cat';
 
 export interface MomentDef {
   kind: MomentKind;
-  /** freeze: seconds the scanner looks; push: metres to shove; side: beats side-on. */
+  /** pursuit / lava: beats it lasts. */
   amount?: number;
-  /** Who's looking (freeze) or what's in the way (push). */
-  who?: 'scanner' | 'cat' | 'car' | 'teddy';
+  /** What it is (decides how it looks and what the radio says). */
+  who?: MomentWho;
+  /** pose: the pose that fits through. */
+  pose?: Pose;
+  /** pose: the word you get for fitting through. */
+  label?: string;
+  /** dance: one move per beat. L R lanes, J jump, C crouch, P punch, U arms up, O arms out, S shield, . rest. */
+  steps?: string;
+  /** lava: beats per step (default 2). */
+  rate?: number;
   /** choice: its id (the story's replies key off it) and the left and right signs. */
   id?: string;
   left?: string;
@@ -229,8 +260,12 @@ export interface MomentDef {
 export interface PlacedMoment extends MomentDef {
   id?: string;
   z: number;
-  /** Where it ends (side view); = z for the others. */
+  /** Where it ends (pursuit, lava, dance); = z for the others. */
   end: number;
+  /** lava: the safe lane for each step. */
+  lanes?: Lane[];
+  /** dance: hit (true) or missed (false), per step, as you go. */
+  results?: boolean[];
 }
 
 export interface SectionBuilder {
@@ -255,7 +290,7 @@ export interface SectionBuilder {
    * Pieces end to end in one lane from `beat`: kinds, or numbers for gaps in metres.
    * Puts coins along the top of every platform, ramp and rail. Returns the end beat.
    */
-  chain(lane: Lane, beat: number, items: (KindId | number)[], opts?: { coins?: boolean }): number;
+  chain(lane: Lane, beat: number, items: (KindId | number)[], opts?: { coins?: boolean; y?: number }): number;
   /** Coins every `step` beats; `arc` lifts the middle (jump arcs), `y` raises them (roofs). */
   coins(lane: Lane, beat: number, count: number, opts?: { step?: number; arc?: number; y?: number }): void;
   /** Five coins in a jump arc centred on `beat`. */
@@ -312,11 +347,13 @@ export interface Chapter {
   mothership?: boolean;
   /** The boss's mask comes off when you beat it. */
   reveal?: boolean;
-  /** Lines for the moments (freeze, push, side view). */
-  moments?: Partial<Record<'freeze' | 'cleared' | 'spotted' | 'push' | 'pushHelp' | 'pushed' | 'side', RadioLine[]>>;
+  /** Lines for the moments and moves. */
+  moments?: Partial<Record<MomentLine, RadioLine[]>>;
   /** Replies to a choice, by its id: [left, neither, right]. */
   choices?: Record<string, [RadioLine[], RadioLine[], RadioLine[]]>;
 }
+
+export type MomentLine = 'poseOk' | 'poseFail' | 'chase' | 'chaseClose' | 'chaseEscaped' | 'lava' | 'lavaBurn' | 'lavaDone' | 'dance' | 'danceDone' | 'glide' | 'blocked' | 'punch' | 'mimic';
 
 /** Which scenery to build. */
 export type EnvKind = 'residential' | 'downtown' | 'living' | 'kitchen';
@@ -1062,6 +1099,23 @@ export function placeObstacle(kind: KindId, lane: Lane, z: number, opts: { from?
 export const LANE_W = 2.1;
 
 /** Lays the sections end to end on the beat grid, then the boss arena. */
+/**
+ * The floor is lava: a safe lane per step, always a different one from the last, mostly
+ * a single step over (sometimes all the way across). Seeded, so a track is the same each time.
+ */
+export function lavaLanes(n: number, seed: number): Lane[] {
+  let r = (seed * 2654435761) >>> 0;
+  const rnd = () => ((r = (r * 1103515245 + 12345) >>> 0) / 4294967296);
+  const out: Lane[] = [];
+  let prev: Lane = 0;
+  for (let i = 0; i < n; i++) {
+    const next: Lane = i === 0 ? (rnd() < 0.5 ? -1 : 1) : prev === 0 ? (rnd() < 0.5 ? -1 : 1) : rnd() < 0.72 ? 0 : (-prev as Lane);
+    out.push(next);
+    prev = next;
+  }
+  return out;
+}
+
 export function buildTrack(stage: StageDef): Track {
   const bl = beatLen(stage);
   const obstacles: PlacedObstacle[] = [];
@@ -1129,10 +1183,10 @@ export function buildTrack(stage: StageDef): Track {
             continue;
           }
           const k: ObstacleKind = KINDS[it];
-          obstacles.push(placeObstacle(it, lane, z));
+          obstacles.push(placeObstacle(it, lane, z, { y: opts.y }));
           if (opts.coins !== false && (k.ride || k.ramp)) {
             for (let c = 0.8; c < k.len - 0.4; c += 2.2) {
-              const y = k.ramp ? (k.top ?? 0) * (c / k.len) : k.top ?? 0;
+              const y = (opts.y ?? 0) + (k.ramp ? (k.top ?? 0) * (c / k.len) : k.top ?? 0);
               coins.push({ id: nextId++, lane, z: z + c, y, taken: false });
             }
           }
@@ -1156,7 +1210,12 @@ export function buildTrack(stage: StageDef): Track {
       special: (lane, beat, y = 0.4) => specials.push({ id: nextId++, lane, z: at(beat), y, taken: false, kind: stage.specialKind }),
       power: (lane, beat, kind, y = 0.5) => powers.push({ id: nextId++, lane, z: at(beat), y, taken: false, kind }),
       zone: (lane, fromBeat, toBeat, kind) => zones.push({ lane, from: at(fromBeat), to: at(toBeat), kind }),
-      moment: (beat, m) => moments.push({ ...m, z: at(beat), end: m.kind === 'side' ? at(beat + (m.amount ?? 16)) : at(beat) }),
+      moment: (beat, m) => {
+        const len = m.kind === 'dance' ? (m.steps ?? '').length + 1 : m.kind === 'pursuit' || m.kind === 'lava' ? m.amount ?? 16 : 0;
+        const pm: PlacedMoment = { ...m, z: at(beat), end: at(beat + len) };
+        if (m.kind === 'lava') pm.lanes = lavaLanes(Math.ceil(len / (m.rate ?? 2)), Math.round(pm.z));
+        moments.push(pm);
+      },
     });
     base += sec.beats * bl;
   }

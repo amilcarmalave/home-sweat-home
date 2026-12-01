@@ -5,99 +5,162 @@
  * chapters, each a place with a goal, a radio script and a boss whose mask
  * comes off. Getting caught costs points, never the run.
  */
-import { LIVING, RESIDENTIAL, STAGES, mirrored, rest, type Chapter, type RadioLine, type Section, type StageDef } from './content';
+import { LIVING, RESIDENTIAL, STAGES, mirrored, rest, type Chapter, type Lane, type RadioLine, type Section, type SectionBuilder, type StageDef } from './content';
 import { ALIENS_IN, ALIENS_OUT, EXPERT_IN, EXPERT_OUT } from './patterns';
 import { COOL_DOWN, DOWNTOWN, KITCHEN } from './session';
 
+/** Up onto the roofs in all three lanes: ramp, carport, ramp, then 40 m of rooftop 5.8 m up. Returns the end beat. */
+function roofRoute(s: SectionBuilder, beat: number, indoor: boolean): number {
+  let end = beat;
+  for (const lane of [-1, 0, 1] as const) {
+    const e1 = s.chain(lane, beat, ['rampHi', indoor ? 'shelf' : 'carport'], { coins: lane === 0 });
+    const e2 = s.chain(lane, e1, ['rampHi'], { y: 2.9, coins: lane === 0 });
+    end = s.chain(lane, e2, [indoor ? 'shelfTop' : 'roofTop', indoor ? 'shelfTop' : 'roofTop'], { coins: false });
+  }
+  return end;
+}
+
+/** Coins down the glide path off a 5.8 m edge: arms out and you sink through them. */
+function glideCoins(s: SectionBuilder, beat: number, lanes: Lane[]) {
+  lanes.forEach((lane, k) => s.coins(lane, beat + k, 2, { y: Math.max(0.2, 6.6 - k * 0.75), step: 0.4 }));
+}
+
 /**
- * Chapter 1's set pieces: each one asks for a different move than dodging.
- * (Beats are 6 m here. Nothing moves at you around a freeze or a push.)
+ * Chapter 1's set pieces. Each is a new move done at full speed, never a stop:
+ * strike a pose through a wall, shield, punch, sprint from something, glide off a roof,
+ * hit moves on the beat. (Beats are 6 m here.)
  */
 const MOMENTS_OUT: Section[] = [
   {
-    // A scanner drone sweeps the street: stop dead, hold still, be a lawn ornament.
-    id: 'act-natural',
-    title: 'Act natural',
+    // The neighbours' topiary hedge has people-shaped holes in it. Be the shape.
+    id: 'topiary',
+    title: 'Topiary',
     beats: 20,
     build: (s) => {
       s.coins(0, 1, 4);
-      s.moment(5, { kind: 'freeze' });
-      s.coins(0, 8, 6);
-      s.ob('note', -1, 13);
-      s.ob('bins', 1, 15);
-      s.arcOver(1, 15);
+      s.moment(6, { kind: 'pose', pose: 'up', who: 'hedge', label: 'TOPIARY TREE' });
+      s.coins(0, 7.5, 4);
+      s.moment(13, { kind: 'pose', pose: 'out', who: 'hedge', label: 'TOPIARY SCARECROW' });
+      s.ob('bins', -1, 17);
+      s.arcOver(-1, 17);
     },
   },
   {
-    // It comes back, looks longer, and there's a second pass.
-    id: 'act-natural-2',
-    title: 'Scanner sweep',
-    beats: 24,
-    build: (s) => {
-      s.moment(3, { kind: 'freeze', amount: 2.0 });
-      s.coins(0, 5, 3);
-      s.moment(9, { kind: 'freeze', amount: 3.2 });
-      s.coins(0, 11, 6);
-      s.ob('boxes', 0, 17);
-      s.arcOver(0, 17);
-    },
-  },
-  {
-    // A breather: the Agency van rolls alongside, Monday makes an offer, you answer with your feet.
-    id: 'the-offer',
-    title: 'The offer',
-    beats: 26,
-    pace: 0.72,
-    breather: true,
-    build: (s) => {
-      s.coins(0, 2, 6, { step: 1 });
-      s.moment(17, { kind: 'choice', id: 'offer', left: 'I HAVE A|MEETING AT 9', right: "FINE.|I'M IN." });
-      s.coins(-1, 18, 4);
-      s.coins(1, 18, 4);
-    },
-  },
-  {
-    // The camera swings round: a short cut through the back yards, side-on, jump and duck.
-    id: 'back-yards',
-    title: 'Short cut: back yards',
-    beats: 32,
-    build: (s) => {
-      s.moment(0, { kind: 'side', amount: 32 });
-      s.ob('bins', 0, 4);
-      s.arcOver(0, 4);
-      s.ob('dog', 0, 7);
-      s.arcOver(0, 7);
-      s.ob('sprinkler', 0, 10);
-      s.chain(0, 13, ['hedgeTop']);
-      s.ob('trampoline', 0, 17);
-      s.coins(0, 17.6, 6, { arc: 4.5, step: 0.4, y: 0.5 });
-      s.ob('boxes', 0, 22);
-      s.ob('sprinkler', 0, 24.5);
-      s.chain(0, 27, ['fence']);
-    },
-  },
-  {
-    // Mr Henderson's car, battery drained by Grabbers, across the road: run in place to push it.
-    id: 'jump-start',
-    title: 'Jump start',
+    // A Neighbourhood Watch laser fence scanning for lawn ornaments. Be a lawn ornament.
+    id: 'watch-scan',
+    title: 'Neighbourhood Watch',
     beats: 22,
     build: (s) => {
-      s.moment(3, { kind: 'push', amount: 14 });
-      s.coins(0, 9, 8, { step: 0.5 });
-      s.ob('note', -1, 16);
-      s.ob('note', 1, 17);
+      s.moment(4, { kind: 'pose', pose: 'crouch', who: 'laser', label: 'JUST A GNOME' });
+      s.coins(0, 5, 4);
+      s.moment(10, { kind: 'pose', pose: 'out', who: 'laser', label: 'JUST A SCARECROW' });
+      s.coins(0, 11, 4);
+      s.moment(16, { kind: 'pose', pose: 'up', who: 'laser', label: 'JUST A TREE' });
+      s.ob('boxes', 1, 19);
     },
   },
   {
-    // Side-on again, up on the carports: jump the gaps between the roofs.
-    id: 'roof-hop',
-    title: 'Carport hop',
+    // Grabbers fire nets down the whole street. You can't dodge a whole street: shield.
+    id: 'net-volley',
+    title: 'Net volley',
+    beats: 22,
+    build: (s) => {
+      s.coins(0, 1, 6);
+      for (const b of [6, 11, 15]) for (const l of [-1, 0, 1] as const) s.mover('net', l, b, -14);
+      s.coins(-1, 7, 6);
+      s.mover('net', 1, 18, -14);
+      s.mover('net', 0, 19, -14);
+      s.coins(-1, 17, 4);
+    },
+  },
+  {
+    // Cardboard Grabbers ("I AM A REAL HUMAN") blocking the road. Punch them flat.
+    id: 'cardboard-daves',
+    title: 'Cardboard Daves',
+    beats: 22,
+    build: (s) => {
+      s.ob('decoy', 0, 4);
+      s.coins(0, 5, 3);
+      s.ob('decoy', -1, 8);
+      s.ob('decoy', 1, 8);
+      s.ob('bins', 0, 8);
+      s.arcOver(0, 8);
+      for (const l of [-1, 0, 1] as const) s.ob('decoy', l, 13);
+      s.coins(0, 14, 4);
+      s.ob('decoy', 0, 18);
+      s.ob('decoy', -1, 18.5);
+      s.ob('note', 1, 18);
+    },
+  },
+  {
+    // A supply drop: boxing gloves. Copy the move (punch!) to put them on, then smash through.
+    id: 'agency-gloves',
+    title: 'Agency gloves',
+    beats: 22,
+    build: (s) => {
+      s.power(0, 3, 'gloves');
+      s.ob('boxes', 0, 8);
+      s.ob('bins', 0, 10);
+      for (const l of [-1, 0, 1] as const) s.ob('decoy', l, 13);
+      s.ob('boxes', 0, 16);
+      s.ob('bins', -1, 17);
+      s.ob('bins', 1, 17);
+      s.coins(0, 17, 6);
+    },
+  },
+  {
+    // A Grabber on a ride-on mower, flat out, right behind you. Sprint! (run in place hard)
+    id: 'mower-chase',
+    title: 'Runaway mower!',
     beats: 30,
     build: (s) => {
-      s.moment(0, { kind: 'side', amount: 30 });
-      s.chain(0, 3, ['ramp', 'carport', 7, 'carport', 8, 'carport', 7, 'carport']);
-      s.special(0, 20, 3.4);
-      s.ob('bins', 0, 26.5);
+      s.moment(0, { kind: 'pursuit', who: 'mower', amount: 28 });
+      s.coins(0, 2, 8);
+      s.ob('boxes', 0, 8);
+      s.arcOver(0, 8);
+      s.ob('bins', -1, 12);
+      s.ob('bins', 1, 12);
+      s.coins(-1, 14, 6);
+      s.ob('note', -1, 18);
+      s.ob('dog', 0, 22);
+      s.coins(1, 21, 6);
+      s.ob('sprinkler', 1, 26);
+    },
+  },
+  {
+    // Up onto the rooftops, across the alley, then jump off the end and glide down over the street.
+    id: 'roof-glide',
+    title: 'Rooftop glide',
+    beats: 32,
+    build: (s) => {
+      const top = roofRoute(s, 1, false);
+      s.ob('chimney', -1, top - 7, { y: 5.8 });
+      s.ob('ac', 1, top - 5, { y: 5.8 });
+      s.ob('chimney', 1, top - 2.5, { y: 5.8 });
+      s.coins(0, top - 6, 4, { y: 5.8 });
+      glideCoins(s, top + 0.6, [0, 0, -1, -1, 0, 1, 1, 0, 0]);
+    },
+  },
+  {
+    // A street party. Hit the moves on the floor, on the beat.
+    id: 'block-party',
+    title: 'Block party',
+    beats: 22,
+    build: (s) => {
+      s.moment(3, { kind: 'dance', steps: 'L.R.LRJ.C.U.O.PPS' });
+      s.coins(0, 1, 3);
+    },
+  },
+  {
+    // Monday makes the offer while you run; you answer with your feet.
+    id: 'the-offer',
+    title: 'The offer',
+    beats: 22,
+    build: (s) => {
+      s.coins(0, 2, 6, { step: 1 });
+      s.moment(14, { kind: 'choice', id: 'offer', left: 'I HAVE A|MEETING AT 9', right: "FINE.|I'M IN." });
+      s.coins(-1, 15, 4);
+      s.coins(1, 15, 4);
     },
   },
 ];
@@ -105,87 +168,139 @@ const MOMENTS_OUT: Section[] = [
 /** Chapter 2's set pieces, at 1/30 scale in the living room (beats are 6.25 m). */
 const MOMENTS_IN: Section[] = [
   {
-    // The house cat looks up over its cushion. At this size you are a very interesting bug.
-    id: 'cat-nap',
-    title: 'The cat',
-    beats: 22,
-    build: (s) => {
-      s.coins(0, 1, 4);
-      s.moment(5, { kind: 'freeze', who: 'cat', amount: 2.6 });
-      s.coins(0, 8, 6);
-      s.ob('book', -1, 13);
-      s.ob('cable', 1, 15);
-      s.arcOver(1, 15);
-    },
-  },
-  {
-    // It's awake now. Two looks, the second one long.
-    id: 'cat-nap-2',
-    title: 'The cat (again)',
-    beats: 24,
-    build: (s) => {
-      s.moment(3, { kind: 'freeze', who: 'cat', amount: 1.8 });
-      s.coins(0, 5, 3);
-      s.moment(9, { kind: 'freeze', who: 'cat', amount: 3.4 });
-      s.coins(0, 11, 6);
-      s.ob('toycar', 0, 17);
-      s.arcOver(0, 17);
-    },
-  },
-  {
-    // A breather on the rug. The Smart TV asks the question. Answer with your feet.
-    id: 'still-watching',
-    title: 'Are you still watching?',
+    // The oldest game in the house: the floor is lava. One safe lane at a time, and it moves.
+    id: 'floor-is-lava',
+    title: 'The floor is lava!',
     beats: 26,
-    pace: 0.72,
-    breather: true,
     build: (s) => {
-      s.coins(0, 2, 6, { step: 1 });
-      s.moment(17, { kind: 'choice', id: 'watching', left: 'YES', right: 'NO' });
-      s.coins(-1, 18, 4);
-      s.coins(1, 18, 4);
+      s.moment(2, { kind: 'lava', amount: 22, rate: 2 });
+      s.ob('book', -1, 9);
+      s.ob('book', 1, 15);
+      s.coins(0, 1, 3);
     },
   },
   {
-    // Side-on along the sofa: pillow ramp, footstools, the long armrest.
-    id: 'cushion-hop',
-    title: 'Cushion hop',
+    // Again, faster: a new lane every beat.
+    id: 'lava-2',
+    title: 'Lava, faster',
+    beats: 20,
+    build: (s) => {
+      s.moment(2, { kind: 'lava', amount: 16, rate: 1 });
+      s.coins(0, 1, 3);
+    },
+  },
+  {
+    // Mittens has decided you are a toy. Sprint for the sofa!
+    id: 'cat-chase',
+    title: 'Mittens!',
     beats: 30,
     build: (s) => {
-      s.moment(0, { kind: 'side', amount: 30 });
-      s.chain(0, 3, ['pillow', 'footstool', 6, 'footstool', 7, 'armrest']);
-      s.special(0, 16, 3.4);
-      s.ob('book', 0, 25);
+      s.moment(0, { kind: 'pursuit', who: 'cat', amount: 28 });
+      s.coins(0, 2, 8);
+      s.ob('cable', 0, 8);
+      s.arcOver(0, 8);
+      s.ob('book', -1, 12);
+      s.ob('popup', 1, 14);
+      s.coins(1, 15, 6);
+      s.ob('toycar', 0, 19);
+      s.ob('cable', -1, 23);
+      s.ob('cable', 1, 23);
+      s.coins(0, 24, 4);
     },
   },
   {
-    // Side-on through the charger cables and pop-ups: jump, duck, jump, duck.
-    id: 'charger-dash',
-    title: 'Charger dash',
-    beats: 26,
-    build: (s) => {
-      s.moment(0, { kind: 'side', amount: 26 });
-      s.ob('cable', 0, 3);
-      s.ob('popup', 0, 5.5);
-      s.ob('toycar', 0, 8);
-      s.ob('popup', 0, 10.5);
-      s.chain(0, 13, ['book']);
-      s.ob('cable', 0, 16);
-      s.ob('popup', 0, 18);
-      s.ob('cable', 0, 20);
-      s.coins(0, 21, 4);
-    },
-  },
-  {
-    // A flopped teddy across the rug and book stacks either side: shove it.
-    id: 'teddy-jam',
-    title: 'Teddy jam',
+    // Scouts with a foam-dart turret, firing down every lane. Shield!
+    id: 'dart-volley',
+    title: 'Foam darts',
     beats: 22,
     build: (s) => {
-      s.moment(3, { kind: 'push', who: 'teddy', amount: 12 });
-      s.coins(0, 9, 8, { step: 0.5 });
-      s.ob('cable', -1, 16);
-      s.ob('cable', 1, 17);
+      s.coins(0, 1, 6);
+      for (const b of [5, 9, 12, 15]) for (const l of [-1, 0, 1] as const) s.mover('dart', l, b, -16);
+      s.coins(1, 6, 8);
+      s.mover('dart', -1, 18, -16);
+      s.mover('dart', 0, 18.5, -16);
+    },
+  },
+  {
+    // Houses of cards across the rug. Punch straight through.
+    id: 'card-house',
+    title: 'House of cards',
+    beats: 22,
+    build: (s) => {
+      s.ob('cardwall', 0, 4);
+      s.coins(0, 5, 3);
+      for (const l of [-1, 1] as const) s.ob('cardwall', l, 8);
+      s.ob('cable', 0, 8);
+      s.arcOver(0, 8);
+      for (const l of [-1, 0, 1] as const) s.ob('cardwall', l, 12);
+      s.coins(0, 13, 4);
+      for (const l of [-1, 0, 1] as const) s.ob('cardwall', l, 17);
+    },
+  },
+  {
+    // A blanket fort with people-shaped doors. Fit through each one.
+    id: 'blanket-fort',
+    title: 'Blanket fort',
+    beats: 24,
+    build: (s) => {
+      s.moment(4, { kind: 'pose', pose: 'up', who: 'blanket', label: 'FORT APPROVED' });
+      s.coins(0, 5, 3);
+      s.moment(9, { kind: 'pose', pose: 'shield', who: 'blanket', label: 'SECRET HANDSHAKE' });
+      s.coins(0, 10, 3);
+      s.moment(14, { kind: 'pose', pose: 'crouch', who: 'blanket', label: 'TINY DOOR' });
+      s.coins(0, 15, 3);
+      s.moment(19, { kind: 'pose', pose: 'out', who: 'blanket', label: 'GRAND ENTRANCE' });
+    },
+  },
+  {
+    // Up the bookshelf, along the top, off the end: arms out, glide down to the rug.
+    id: 'shelf-glide',
+    title: 'Bookshelf glide',
+    beats: 32,
+    build: (s) => {
+      const top = roofRoute(s, 1, true);
+      s.power(0, top - 7, 'plane', 6.3);
+      s.ob('mug', -1, top - 4, { y: 5.8 });
+      s.coins(0, top - 3, 4, { y: 5.8 });
+      glideCoins(s, top + 0.6, [0, 1, 1, 0, -1, -1, 0, 0, 0]);
+    },
+  },
+  {
+    // The TV's jingle: copy the moves on the beat.
+    id: 'tv-jingle',
+    title: 'Jingle time',
+    beats: 22,
+    build: (s) => {
+      s.moment(3, { kind: 'dance', steps: 'U.O.U.O.L.R.J.C.PPS' });
+      s.coins(0, 1, 3);
+    },
+  },
+  {
+    // A toy boxing-glove set: punch to put them on, then box your way through the toys.
+    id: 'toy-gloves',
+    title: 'Toy gloves',
+    beats: 22,
+    build: (s) => {
+      s.power(0, 3, 'gloves');
+      s.ob('toycar', 0, 8);
+      s.ob('book', 0, 10);
+      for (const l of [-1, 0, 1] as const) s.ob('cardwall', l, 13);
+      s.ob('toycar', -1, 16);
+      s.ob('toycar', 1, 16);
+      s.ob('book', 0, 18);
+      s.coins(0, 17, 6);
+    },
+  },
+  {
+    // The Smart TV asks the question while you run. Answer with your feet.
+    id: 'still-watching',
+    title: 'Are you still watching?',
+    beats: 22,
+    build: (s) => {
+      s.coins(0, 2, 6, { step: 1 });
+      s.moment(14, { kind: 'choice', id: 'watching', left: 'YES', right: 'NO' });
+      s.coins(-1, 15, 4);
+      s.coins(1, 15, 4);
     },
   },
 ];
@@ -222,26 +337,32 @@ const CH1: Chapter = {
     'first-contact': [M('Hold it, citizen! Those are not delivery drivers.'), F('Jump on them. They pop. It’s very satisfying.')],
     'two-way': [M('Name’s Monday. That’s Friday. You just popped a Grabber, so you’re drafted.'), Y('I have a meeting at nine.')],
     'grabber-wave': [F('Wave incoming. Feet first, rookie.')],
-    'agency-drop': [M('Supply drop! Agency mallet. Arms up to swing it.'), F('Try not to bonk the mailman. Again.')],
-    'traffic-jam': [F('Take the high road. Grabbers can’t climb.'), M('That’s a rumour. Climb anyway.')],
     salesman: [Y('Is that the guy who sold my neighbour gutters?'), M('Keep an eye on him.')],
     runaway: [F('Runaway cart. Jump it. Grabbers love supermarkets.')],
     zombies: [Y('Are those people or Grabbers?'), M('Phone zombies. Human. Mostly.')],
     'cold-brew': [F('The Church of Cold Brew is a front. Arms up, decline politely.')],
-    'backyard-bounce': [M('Trampoline. Agency-issued. Probably.')],
-    'act-natural': [Y('What’s that humming?')],
-    'act-natural-2': [F('Scanner’s back. And it’s suspicious now.')],
-    'the-offer': [M('Ease off, rookie. Catch your breath. We need to talk.'), M('The Agency wants you. Left or right, your call.')],
-    'roof-hop': [M('Carport roofs. Mind the gaps.')],
+    topiary: [Y('Why does the hedge have a hole shaped like a person?'), F('Grabber security. Be the shape.')],
+    'watch-scan': [A('NEIGHBOURHOOD WATCH. SCANNING FOR: LAWN ORNAMENTS.'), M('So be a lawn ornament. Gnome, scarecrow, tree.')],
+    'net-volley': [F('Nets! You can’t dodge a whole street. Shield!')],
+    'cardboard-daves': [Y('Is that… a cardboard Dave?'), M('Decoys. Punch them. They’re cardboard. Mostly.')],
+    'agency-gloves': [M('Supply drop! Agency gloves.'), F('Throw a punch to put them on. Then everything’s cardboard.')],
+    'mower-chase': [Y('Is that a Grabber on a ride-on mower?'), F('He’s mowing people now. SPRINT!')],
+    'roof-glide': [M('Up the ramps. We’re taking the roofs.'), F('At the end: jump, arms out. You’ll glide. Trust me.'), Y('WILL I?')],
+    'block-party': [F('Block party. The Grabbers can’t dance.'), M('Prove it. Hit the moves on the beat.')],
+    'the-offer': [M('Keep running, rookie. We need to talk.'), M('The Agency wants you. Left or right, your call.')],
   },
   moments: {
-    freeze: [F('Scanner! FREEZE. You’re a lawn ornament now.')],
-    cleared: [M('Nobody here but us flamingos.')],
-    spotted: [A('HUMAN DETECTED. Also: nice shoes.'), F('Ornament’s blown. Run!')],
-    push: [Y('That’s Mr Henderson’s car.'), M('Grabbers drained the battery. Push it: run in place!')],
-    pushHelp: [M('Fine. I’ll help. Don’t tell Friday.')],
-    pushed: [F('It starts! Henderson honks thanks. Twice. Bit much.')],
-    side: [F('Short cut through the yards. Hop the fences, mind the dog.')],
+    poseOk: [F('Perfect fit.'), M('Very convincing. Unsettlingly so.')],
+    poseFail: [A('SHAPE MISMATCH. ALSO: RUDE.'), F('Wrong shape, rookie. Look at the hole!')],
+    chase: [F('Sprint! Run in place, hard!')],
+    chaseClose: [Y('It’s RIGHT behind me!'), M('Then run faster. That’s how running works.')],
+    chaseEscaped: [F('He’s run out of lawn. And petrol.')],
+    glide: [F('Look at you. A flying squirrel in trainers.')],
+    blocked: [M('Blocked! Agency shield technique. You’re a natural.')],
+    punch: [F('POW. Cardboard Dave is no more.')],
+    mimic: [M('Copy the move on the box. That switches it on.')],
+    dance: [F('Floor moves! On the beat, rookie.')],
+    danceDone: [M('The Grabbers are… clapping? Weird.')],
   },
   choices: {
     offer: [
@@ -250,7 +371,7 @@ const CH1: Chapter = {
       [F('Knew it. Welcome aboard, rookie.'), M('Paperwork later. Run now.')],
     ],
   },
-  bossIntro: [M('That salesman again. His pitch is 90 % static.'), F('Get behind his cart. Stomp the clipboard.')],
+  bossIntro: [M('That salesman again. He doesn’t take no for an answer.'), F('So say it three ways: shield the paperwork, punch the pen, stomp the clipboard.')],
   bossWin: [Y('He… he peeled.'), M('IT WAS ALIENS ALL ALONG. It’s always aliens.'), F('The ads, the bills, the gutters: all theirs.')],
   outro: [F('Agency shrink ray, rookie. Aim for your pet door.'), M('Don’t fight the shrink. Keep running.')],
 };
@@ -263,27 +384,36 @@ const CH2: Chapter = {
   onSection: {
     'scout-raid': [F('Scouts on toy cars. Hop on, pop off.')],
     'sock-heist': [M('So THAT’s where the socks go.'), F('Umbrella’s on the floor. Bounce their beams.')],
-    'tiny-stack': [A('We are one tall scout.'), Y('You are three short liars.')],
     popups: [M('Every pop-up hides a scout. Don’t click anything.')],
-    'toy-train': [F('All aboard. The train goes your way.')],
     remote: [M('The remote. Every house has one, nobody knows where it is.')],
     'mug-alley': [Y('Who leaves this many mugs on the floor?'), F('You do.')],
-    armrest: [F('Up the pillow, along the armrest. Mind the drop.')],
     'ad-storm': [M('Ad storm! Duck everything with a fake X.')],
-    'cat-nap': [Y('Is that… Mittens?'), F('At this size Mittens is a predator. Don’t be interesting.')],
-    'cat-nap-2': [M('Mittens is up. She’s seen something.')],
-    'still-watching': [F('Ease off. The TV’s trying to talk to you.'), A('ARE YOU STILL WATCHING?')],
-    'cushion-hop': [M('Along the sofa. The footstools are load-bearing.')],
-    'charger-dash': [F('Cables low, pop-ups high. Jump, duck, jump, duck.')],
+    'floor-is-lava': [Y('Why is the rug glowing?'), F('Scout tech. The floor is lava. Literally.'), M('Stay on the safe lane. It moves.')],
+    'lava-2': [F('Faster this time. Every beat.')],
+    'cat-chase': [Y('Mittens! It’s me!'), M('You’re a crumb with legs. SPRINT for the sofa!')],
+    'dart-volley': [F('Foam darts. At this size they’re missiles. Shield!')],
+    'card-house': [M('Houses of cards. Punch through. Don’t think about the metaphor.')],
+    'blanket-fort': [Y('My blanket fort!'), F('Scouts moved in. Fit through the doors.')],
+    'shelf-glide': [M('Up the bookshelf. Paper plane on top.'), F('Or just jump off and glide. Arms out!')],
+    'tv-jingle': [A('♪ SMART TV, SMART TV ♪'), F('Copy the moves on the beat. It hates that.')],
+    'toy-gloves': [M('Toy boxing gloves. Punch to put them on.')],
+    'still-watching': [F('The TV’s talking to you. Keep running.'), A('ARE YOU STILL WATCHING?')],
   },
   moments: {
-    freeze: [F('Cat! FREEZE. You’re a crumb. Crumbs don’t move.')],
-    cleared: [M('She’s lost interest. Typical cat.')],
-    spotted: [A('…mrrrp?'), Y('It’s looking at me!'), F('RUN, crumb!')],
-    push: [Y('Teddy’s flopped across the rug.'), M('Shove him. Run in place!')],
-    pushHelp: [M('He’s heavier than he looks. I’ll lean on him.')],
-    pushed: [F('Teddy rolls. He seems fine with it.')],
-    side: [F('Side-on. Jump the low stuff, duck the high stuff.')],
+    poseOk: [F('Fits like a glove.'), M('The scouts love a door they can’t fit through.')],
+    poseFail: [Y('Ow. Blanket burn.'), F('Match the shape, rookie!')],
+    chase: [F('Mittens! SPRINT! Run in place, hard!')],
+    chaseClose: [A('…mrrrp?'), Y('She’s RIGHT behind me!')],
+    chaseEscaped: [M('She’s found a sunbeam. You’re safe. For now.')],
+    lava: [F('The floor is lava! Safe lane only!')],
+    lavaBurn: [Y('HOT HOT HOT'), M('Safe lane, rookie. The blue one.')],
+    lavaDone: [F('Not even warm. Nice feet.')],
+    glide: [Y('I’m gliding!'), F('Tissue-assisted. Very elegant.')],
+    blocked: [M('Blocked! Darts can’t beat forearms.')],
+    punch: [F('KAPOW. Fifty-two card pickup.')],
+    mimic: [M('Copy the move on the toy box. That switches it on.')],
+    dance: [F('Copy the moves on the floor, on the beat.')],
+    danceDone: [A('…the jingle… was mine…'), M('It’s rattled. Good.')],
   },
   choices: {
     watching: [
@@ -292,7 +422,7 @@ const CH2: Chapter = {
       [A('…'), M('It’s sulking. Good. Sulking TVs make mistakes.')],
     ],
   },
-  bossIntro: [M('The Smart TV is their relay. Kill the signal.'), F('Climb the books. Land on the power button.')],
+  bossIntro: [M('The Smart TV is their relay. Kill the signal.'), F('It’ll make you copy it, then autoplay at you. Shield bounces it back.'), M('Last bar: climb the books, hit the power button.')],
   bossWin: [A('…are you still watching?'), Y('No.'), M('Relay down. Their signal’s scrambled for a block.')],
   outro: [F('Pet door, rookie. You’ll grow back on the way out.'), Y('Will it hurt?'), M('Only your pride.')],
 };
@@ -374,22 +504,23 @@ const kitchen = { env: 'kitchen' as const, bpm: 124 };
 
 /** One pass of the story: five chapters, each about five minutes. */
 export const STORY: StageDef[] = [
-  // Chapter 1, paced like a workout: build, a breather with a choice, sprints broken by moments
-  // that ask for something else (freeze, push, side-on), then the boss.
+  // Chapter 1: running and dodging, broken up by new moves at full speed (strike a pose,
+  // shield, punch, sprint from the mower, glide off the roofs, moves on the beat), then the boss.
   chapterStage(base('residential'), CH1, secs(
-    'out-the-door', 'first-contact', 'act-natural', 'notes', 'two-way', 'the-offer',
-    'salesman', 'grabber-wave', 'hedge-tops', 'back-yards', 'runaway', 6,
-    'double-parked', 'jump-start', 'agency-drop', 'zombies', 'cold-brew', 6,
-    'traffic-jam', 'act-natural-2', 'grabber-wave~m', 'backyard-bounce', 'roof-hop', 6,
-    'first-contact~m', 'convoy', 'rush-hour', 8,
+    'out-the-door', 'first-contact', 'topiary', 'notes', 'two-way', 'the-offer',
+    'salesman', 'net-volley', 'hedge-tops', 'cardboard-daves', 'runaway', 6,
+    'mower-chase', 'double-parked', 'agency-gloves', 'zombies', 'watch-scan', 6,
+    'block-party', 'roof-glide', 'grabber-wave', 'cold-brew', 6,
+    'first-contact~m', 'net-volley~m', 'convoy', 'rush-hour', 8,
   ), { boss: 'salesman' }),
+  // Chapter 2: the living room's own versions: the floor is lava, Mittens, foam darts, cards,
+  // the blanket fort, a glide off the bookshelf, the TV's jingle.
   chapterStage(base('living'), CH2, secs(
-    // Same workout shape as Chapter 1, with the living room's own moments.
-    'floor-level', 'scout-raid', 'cat-nap', 'popups', 'toy-race', 'still-watching',
-    'pillow-fort', 'tiny-stack', 'cushion-hop', 'remote', 6,
-    'sock-heist', 'teddy-jam', 'toy-train', 'cookie-wall', 'scout-raid~m', 'mug-alley', 6,
-    'armrest', 'cat-nap-2', 'sock-heist~m', 'ad-storm', 'charger-dash', 6,
-    'toy-race~m', 'tiny-stack~m', 'book-stairs', 8,
+    'floor-level', 'scout-raid', 'floor-is-lava', 'popups', 'toy-race', 'still-watching',
+    'pillow-fort', 'card-house', 'blanket-fort', 'remote', 6,
+    'cat-chase', 'sock-heist', 'dart-volley', 'toy-gloves', 'mug-alley', 6,
+    'tv-jingle', 'lava-2', 'shelf-glide', 'ad-storm', 6,
+    'toy-race~m', 'dart-volley~m', 'book-stairs', 8,
   ), { boss: 'tv' }),
   chapterStage({ ...base('residential'), ...downtown, specialName: 'Lost parcel', specialKind: 'parcel' }, CH3, secs(
     'dt-intro', 'abduction', 'rush-traffic', 'billboards', 6, 'wifi-march', 'saucer-sweep', 'abduction~m', 'newsstands', 6,

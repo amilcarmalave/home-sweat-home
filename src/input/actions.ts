@@ -8,9 +8,15 @@
  * from the guided session, `jump`, `crouch`), plus `boost`.
  */
 
-export type GameAction = 'laneLeft' | 'laneRight' | 'jump' | 'crouch' | 'boost';
+export type GameAction = 'laneLeft' | 'laneRight' | 'jump' | 'crouch' | 'boost' | 'punch';
 
-export const GAME_ACTIONS: readonly GameAction[] = ['laneLeft', 'laneRight', 'jump', 'crouch', 'boost'];
+export const GAME_ACTIONS: readonly GameAction[] = ['laneLeft', 'laneRight', 'jump', 'crouch', 'boost', 'punch'];
+
+/**
+ * What the arms are doing right now (held): up over the head, straight out to the
+ * sides (glide, T-pose), or forearms together in front of the face (shield).
+ */
+export type ArmPose = 'up' | 'out' | 'shield';
 
 export interface GameActionEvent {
   action: GameAction;
@@ -35,6 +41,8 @@ export interface ActionFrame {
   lane: -1 | 0 | 1 | null;
   /** False when a source has lost the player (game may pause). */
   tracked: boolean;
+  /** The arm pose being held, if the source knows one. */
+  arms?: ArmPose | null;
 }
 
 export interface ActionSource {
@@ -44,7 +52,7 @@ export interface ActionSource {
 }
 
 export function emptyFrame(): ActionFrame {
-  return { events: [], crouchHeld: false, effort: 0, lane: null, tracked: true };
+  return { events: [], crouchHeld: false, effort: 0, lane: null, tracked: true, arms: null };
 }
 
 /**
@@ -105,6 +113,7 @@ export class ActionHub implements ActionSource {
       out.crouchHeld ||= f.crouchHeld;
       out.effort = Math.max(out.effort, f.effort);
       if (f.lane !== null) out.lane = f.lane;
+      if (f.arms) out.arms ??= f.arms;
       out.tracked &&= f.tracked;
     }
     out.events.sort((a, b) => a.t - b.t);

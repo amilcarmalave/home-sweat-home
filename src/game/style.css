@@ -886,3 +886,37 @@ body {
     max-width: 58vw;
   }
 }
+
+/* Touch: arm-move buttons, bottom right. */
+.arms {
+  position: absolute;
+  right: 14px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  display: flex;
+  gap: 10px;
+  pointer-events: auto;
+}
+.arms button {
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  background: rgba(11, 13, 18, 0.55);
+  color: #fff;
+  font-size: 24px;
+  display: grid;
+  place-items: center;
+  line-height: 1;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.arms button small {
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  margin-top: -10px;
+}
+.arms button.on {
+  background: rgba(127, 243, 255, 0.45);
+  border-color: #7ff3ff;
+}

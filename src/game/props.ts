@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { makeSalesman, tex } from './art';
 import { hasModel, model, pick } from './assets';
-import type { KindId, SpecialKind } from './content';
+import { MIMIC, type KindId, type SpecialKind } from './content';
+import { makeGloves, makeMimicBadge, makeMoveObstacle } from './moveProps';
 
 /**
  * Set-piece meshes. Local origin: lane centre on the floor, the near edge at
@@ -909,7 +910,7 @@ function addVanExtras(g: THREE.Group, len: number) {
 export function makeObstacle(kind: KindId, len: number): THREE.Object3D {
   const fromModel = modelFor(kind, len);
   if (fromModel) return fromModel;
-  const surf = makeSurface(kind, len) ?? makeExtra(kind, len);
+  const surf = makeSurface(kind, len) ?? makeExtra(kind, len) ?? makeMoveObstacle(kind, len);
   if (surf) return surf;
   const g = new THREE.Group();
   switch (kind) {
@@ -1071,6 +1072,9 @@ export function makeObstacle(kind: KindId, len: number): THREE.Object3D {
 export function makePowerPickup(kind: import('./content').PowerKind): THREE.Object3D {
   const g = new THREE.Group();
   g.add(makePowerGear(kind, true));
+  // Copy-the-move power-ups show the move over them.
+  const need = MIMIC[kind];
+  if (need) g.add(makeMimicBadge(need));
   const halo = new THREE.Mesh(
     new THREE.RingGeometry(0.6, 0.78, 32),
     new THREE.MeshBasicMaterial({ color: '#9ff0ff', transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
@@ -1110,6 +1114,8 @@ export function makePowerGear(kind: import('./content').PowerKind, pickup = fals
     const black = std('#111', 0.5);
     g.add(box(0.7, 0.8, 0.3, black, 0, pickup ? 0 : 1.3, 0), box(0.1, 0.5, 0.02, std('#fff', 0.6), 0, pickup ? 0.05 : 1.35, 0.16, false));
     if (pickup) g.add(box(0.6, 0.12, 0.24, std('#111', 0.2, { metalness: 0.5 }), 0, 0.55, 0.1, false));
+  } else if (kind === 'gloves') {
+    g.add(makeGloves(pickup));
   } else if (kind === 'mallet') {
     // A big wooden Agency mallet, held over the shoulder (the world swings it).
     const m = new THREE.Group();
@@ -1730,47 +1736,6 @@ export function makeFrontDoor(): THREE.Group {
   return g;
 }
 
-/** The Grabbers' street scanner: a small saucer with a red search fan that sweeps the road. */
-export function makeScanner(): THREE.Group {
-  const g = new THREE.Group();
-  const hull = new THREE.Mesh(new THREE.SphereGeometry(1.1, 24, 10), std('#9aa3ad', 0.25, { metalness: 0.85 }));
-  hull.scale.set(1, 0.3, 1);
-  const eye = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 10), std('#300', 0.2, { emissive: '#ff2a2a', emissiveIntensity: 3 }));
-  eye.position.y = -0.25;
-  eye.name = 'eye';
-  g.add(hull, eye);
-  // The fan: a flat wedge of red light from the eye down to the road, swept about the eye.
-  const fan = new THREE.Group();
-  fan.name = 'fan';
-  const shape = new THREE.Shape();
-  shape.moveTo(0, 0);
-  shape.lineTo(-1.6, -7);
-  shape.lineTo(1.6, -7);
-  shape.lineTo(0, 0);
-  const wedge = new THREE.Mesh(
-    new THREE.ShapeGeometry(shape),
-    new THREE.MeshBasicMaterial({ color: '#ff3030', transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
-  );
-  fan.add(wedge);
-  // Where it looks: a red spot on the road at the tip of the fan.
-  const spot = new THREE.Mesh(
-    new THREE.CircleGeometry(1.0, 24),
-    new THREE.MeshBasicMaterial({ color: '#ff3030', transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false }),
-  );
-  spot.rotation.x = -Math.PI / 2;
-  spot.position.y = -6.95;
-  spot.scale.set(1.6, 1, 1);
-  fan.add(spot);
-  fan.position.y = -0.25;
-  g.add(fan);
-  const tag = once('scanner', () => tex.sign(['NEIGHBOURHOOD', 'WATCH'], '#1d2026', '#ff5a5a', 256, 96));
-  const t = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.52), std('#fff', 0.6, { map: tag, side: THREE.DoubleSide }));
-  t.position.set(0, 0.55, 0);
-  g.add(t);
-  g.visible = false;
-  return g;
-}
-
 /**
  * The house cat at 1/30 scale: a head the size of a garage, peering over a cushion,
  * with eyes that sweep the rug. Its gaze is a yellow spot on the floor (`gaze`).
@@ -1843,26 +1808,6 @@ export function makeCat(): THREE.Group {
   return g;
 }
 
-/** A flopped teddy bear across the rug (you push it), Kenney's if loaded. Front at z = 0. */
-export function makeTeddy(): THREE.Group {
-  const g = new THREE.Group();
-  const m = model('furniture/bear', { h: 2.6, anchor: 'rear' });
-  if (m) g.add(m);
-  else {
-    const fur = std('#a0703f', 0.95);
-    const body = new THREE.Mesh(new THREE.SphereGeometry(1.1, 18, 12), fur);
-    body.position.set(0, 1.1, -1.1);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.75, 18, 12), fur);
-    head.position.set(0, 2.4, -1.1);
-    g.add(body, head);
-  }
-  const tag = once('teddy', () => tex.sign(['SHOVE', 'GENTLY'], '#ffe25a', '#3a3320', 256, 192));
-  const n = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.45), std('#fff', 0.8, { map: tag }));
-  n.position.set(0.25, 1.0, 0.08);
-  g.add(n);
-  return g;
-}
-
 /** A sign over one lane on two posts, for choices you answer by standing under one. */
 export function makeChoiceSign(text: string, color: string): THREE.Group {
   const g = new THREE.Group();
@@ -1878,36 +1823,5 @@ export function makeChoiceSign(text: string, color: string): THREE.Group {
   arrow.position.y = 2.8;
   arrow.name = 'arrow';
   g.add(arrow);
-  return g;
-}
-
-/** A stalled hatchback across your lane (you push it) and roadworks closing the other two. */
-export function makeStalledCar(): THREE.Group {
-  const g = new THREE.Group();
-  const car = model('cars/hatchback-sports', { w: 1.9, h: 1.3, len: 3.8, stretch: true, rotateY: Math.PI }) ?? makeCar(3.8);
-  g.add(car);
-  const hz = [-0.85, 0.85].map((x) => box(0.14, 0.1, 0.04, std('#f90', 0.4, { emissive: '#ffa000', emissiveIntensity: 1 }), x, 0.85, 0.04, false));
-  g.add(...hz);
-  g.userData.hazards = hz;
-  const note = once('pushme', () => tex.sign(['PUSH', 'PLEASE'], '#ffe25a', '#3a3320', 256, 192));
-  const n = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.42), std('#fff', 0.8, { map: note }));
-  n.position.set(0.3, 0.95, 0.06);
-  g.add(n);
-  return g;
-}
-
-export function makeRoadworks(): THREE.Group {
-  const g = new THREE.Group();
-  const orange = std('#ff7a1a', 0.6);
-  const white = std('#f4f4f0', 0.6);
-  for (const x of [-0.7, 0, 0.7]) {
-    const c = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.7, 12), orange);
-    c.position.set(x, 0.35, 0.4);
-    c.castShadow = true;
-    g.add(c);
-  }
-  const sign = once('closed', () => tex.sign(['ROAD', 'CLOSED'], '#ff7a1a', '#ffffff', 256, 160));
-  g.add(box(1.9, 0.5, 0.08, [white, white, white, white, std('#fff', 0.6, { map: sign }), white], 0, 1.0, 0));
-  g.add(box(0.08, 0.8, 0.08, white, -0.85, 0.4, 0), box(0.08, 0.8, 0.08, white, 0.85, 0.4, 0));
   return g;
 }

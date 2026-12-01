@@ -1,6 +1,6 @@
-import type { ActionFrame, GameActionEvent } from '../input/actions';
+import type { ActionFrame, ArmPose, GameActionEvent } from '../input/actions';
 import { makeBoss, type Boss } from './boss';
-import { LANE_W, STAGES, buildTrack, type Lane, type PlacedMoment, type PlacedObstacle, type PowerKind, type StageDef, type Track } from './content';
+import { LANE_W, MIMIC, STAGES, buildTrack, type Lane, type MomentWho, type PlacedMoment, type PlacedObstacle, type Pose, type PowerKind, type StageDef, type Track } from './content';
 import { transitionBetween, type Transition } from './session';
 
 /** Tuning. Same at both sizes: only the art scales. */
@@ -46,15 +46,19 @@ export const TUNE = {
   closeCall: 50,
   poseRange: 18,
   specialPoints: 500,
-  // Moments.
-  freezeWarn: 1.1, // seconds to stop dead before the scanner looks
-  freezeScan: 2.4,
-  freezeEffort: 0.35, // effort above this while it looks = spotted
-  freezeGrace: 0.4, // effort is ignored for this long into the scan (it's still decaying)
-  pushMin: 0.8, // m/s shoving with no effort
-  pushMax: 5.5, // m/s at full effort
-  pushHelp: 6, // seconds before Monday lends a hand
-  pushHelpSpeed: 2.6,
+  // Moves and moments (never slower than your cruise speed).
+  poseWindow: 0.3, // a pose counts if you held it within this many seconds of the gate
+  pursuitGap: 18, // m: where a pursuer starts behind you
+  pursuitSpeed: 1.12, // x your cruise speed
+  sprintGain: 0.4, // running in place flat out: up to +40 % speed while chased
+  catchGap: 1.2,
+  lavaGrace: 0.5, // beats onto a lava tile before it burns
+  danceWindow: 0.3, // beats either side of a floor move
+  glideGravity: 0.12,
+  glideFall: 1.4, // m/s: slowest you sink with arms out
+  hardLanding: -18.5, // m/s: coming down faster than this (a roof without gliding) is a stumble
+  punchReach: 3.4,
+  mimicTime: 4, // seconds to copy a power-up's move
   doorDist: 26, // shrink: run this far past the stage end, through your own pet door
 } as const;
 
@@ -100,19 +104,37 @@ export type GameEvent =
   | { type: 'beam'; transition: Transition }
   | { type: 'stage'; index: number; stage: StageDef }
   | { type: 'finish'; score: number }
-  | { type: 'freeze'; step: 'warn' | 'scan' | 'clear' | 'spotted' }
-  | { type: 'push'; step: 'start' | 'help' | 'done' }
   | { type: 'choice'; id: string; pick: Lane; label: string }
-  | { type: 'sideView'; on: boolean };
+  | { type: 'gate'; ok: boolean; pose: Pose; who: MomentWho; label: string; id: number }
+  | { type: 'pursuit'; step: 'start' | 'close' | 'caught' | 'escaped'; who: MomentWho }
+  | { type: 'lava'; step: 'start' | 'switch' | 'burn' | 'end' }
+  | { type: 'beatStep'; ok: boolean; streak: number; move: string; points: number }
+  | { type: 'danceEnd'; hits: number; total: number }
+  | { type: 'blocked'; points: number; lane: Lane; z: number; y: number }
+  | { type: 'punch'; hit: boolean; lane: Lane; z: number }
+  | { type: 'glide'; on: boolean }
+  | { type: 'mimic'; step: 'ask' | 'done' | 'missed'; kind: PowerKind; need: Pose | 'punch' };
 
-/** A moment in progress (freeze or push), with its clock. */
-export interface ActiveMoment {
-  m: PlacedMoment;
-  t: number;
-  step: 'warn' | 'scan' | 'push';
-  pushed: number;
-  helped: boolean;
+/** A pose gate: a wall across the road you go through by striking its pose (track moments and the TV's). */
+export interface Gate {
+  id: number;
+  z: number;
+  pose: Pose;
+  who: MomentWho;
+  label: string;
+  done: boolean;
+  ok: boolean;
 }
+
+/** Something chasing you (the mower, the cat): how far behind it is. */
+export interface Pursuit {
+  m: PlacedMoment;
+  gap: number;
+  close: boolean;
+  caught: number;
+}
+
+let gateId = 1;
 
 export interface SimOptions {
   stages?: StageDef[];
@@ -223,10 +245,24 @@ export class RunnerSim {
   private leftLane: Lane | null = null;
   private leftAt = -9;
   private sectionIdx = 0;
-  /** The freeze or push you're in, if any. */
-  moment: ActiveMoment | null = null;
   private momentIdx = 0;
-  private wasSide = false;
+  /** Pose gates ahead (and behind, resolved). */
+  gates: Gate[] = [];
+  /** The chase you're in, if any. */
+  pursuit: Pursuit | null = null;
+  /** The floor-is-lava stretch you're in: its moment and the step you're on. */
+  lava: { m: PlacedMoment; step: number; burned: boolean } | null = null;
+  /** The floor moves you're on: which step is next, and the streak. */
+  dance: { m: PlacedMoment; idx: number; streak: number; hits: number } | null = null;
+  /** A power-up waiting for you to copy its move. */
+  mimic: { kind: PowerKind; need: Pose | 'punch'; t: number; got: number } | null = null;
+  /** Gliding with arms out. */
+  gliding = false;
+  /** The arm pose this frame. */
+  arms: ArmPose | null = null;
+  /** When each pose was last held (sim time). */
+  private poseSeen: Record<Pose, number> = { up: -9, out: -9, shield: -9, crouch: -9 };
+  lastPunchT = -9;
   /** Story choices made this run, by id: the lane you were in (-1 left, 0 neither, 1 right). */
   choices: Record<string, Lane> = {};
   private lastAbsLane: Lane | null = null;
@@ -335,9 +371,15 @@ export class RunnerSim {
     this.invulnT = 0;
     this.stumbleT = 0;
     this.sectionIdx = 0;
-    this.moment = null;
     this.momentIdx = 0;
-    this.wasSide = false;
+    this.pursuit = null;
+    this.lava = null;
+    this.dance = null;
+    this.mimic = null;
+    this.gliding = false;
+    this.gates = this.track.moments
+      .filter((m) => m.kind === 'pose')
+      .map((m) => ({ id: gateId++, z: m.z, pose: m.pose ?? 'up', who: m.who ?? 'hedge', label: m.label ?? 'PERFECT FIT', done: false, ok: false }));
     this.specialsTotal = this.track.specials.length;
     this.specials = 0;
     this.stageStartScore = this.score;
@@ -537,15 +579,14 @@ export class RunnerSim {
       this.chase = Math.max(0, this.chase - dt / TUNE.chaseFall);
       if (this.chase === 0) this.emit({ type: 'chaserGone' });
     }
-    const held = this.moment !== null;
-    const side = this.sideView;
+    // Arms: what you're holding now, and when you last held each pose.
+    this.arms = frame.arms ?? null;
+    if (this.arms) this.poseSeen[this.arms] = this.time;
     for (const e of frame.events) {
-      // Frozen or shoving: no moves (and moving while the scanner looks gives you away).
-      if (held) continue;
       switch (e.action) {
         case 'laneLeft':
         case 'laneRight':
-          if (!side) this.applyLane(e.action);
+          this.applyLane(e.action);
           break;
         case 'jump':
           if (!this.tryJump()) this.jumpBufferT = TUNE.jumpBuffer;
@@ -556,16 +597,17 @@ export class RunnerSim {
           if (!this.grounded) this.vy = Math.min(this.vy, TUNE.fastFallV);
           break;
         case 'boost':
+          // A tap of arms-up counts as the pose for a moment.
+          this.poseSeen.up = this.time;
           this.onBoostAction();
+          break;
+        case 'punch':
+          this.onPunch();
           break;
       }
     }
-    if (!held && !side) this.applyAbsLane(frame.lane);
-    if (side) this.lane = 0;
-    if (side !== this.wasSide) {
-      this.wasSide = side;
-      this.emit({ type: 'sideView', on: side });
-    }
+    if (this.crouching) this.poseSeen.crouch = this.time;
+    this.applyAbsLane(frame.lane);
 
     // Section banners.
     const secs = this.track.sections;
@@ -579,9 +621,8 @@ export class RunnerSim {
     while (this.momentIdx < ms.length && this.d >= ms[this.momentIdx].z) {
       const m = ms[this.momentIdx++];
       // Only the one you just reached (not any skipped past in one jump).
-      if (this.d - m.z < 8 || m.kind === 'side') this.startMoment(m);
+      if (this.d - m.z < 8 || (m.end > m.z && this.d < m.end)) this.startMoment(m);
     }
-    const hold = this.moment ? this.updateMoment(dt, frame) : null;
     if (!this.boss && this.stage.boss && this.inBoss) {
       this.boss = makeBoss(this.stage.boss, this);
       this.emit({ type: 'bossStart', name: this.boss.name });
@@ -597,14 +638,13 @@ export class RunnerSim {
     const cap = s.baseSpeed * this.paceMult * (1 + TUNE.effortSpeed);
     this.cruise = Math.min(cap, Math.max(this.cruise, s.baseSpeed * this.paceMult * sectionPace * (1 + TUNE.effortSpeed * this.effort)));
     let target = this.cruise;
-    // A breather lets you jog it off; everywhere else the speed only builds.
-    if (sec?.breather && !this.inBoss) target = Math.min(target, s.baseSpeed * this.paceMult * sec.pace);
+    // Chased: sprinting (running in place hard) is real extra speed.
+    if (this.pursuit) target *= 1 + TUNE.sprintGain * this.effort;
     if (this.boosting) target *= TUNE.boostSpeed;
     if (this.power === 'cart') target *= 1.25;
     if (this.stumbleT > 0) target *= 0.55;
     // Speed up briskly; settle back from a boost gently.
-    if (hold !== null) target = hold;
-    this.speed += (target - this.speed) * Math.min(1, dt * (target > this.speed ? 4 : hold !== null ? 5 : 1.2));
+    this.speed += (target - this.speed) * Math.min(1, dt * (target > this.speed ? 4 : 1.2));
     const prevD = this.d;
     this.d += this.speed * dt;
     this.distance += this.speed * dt;
@@ -612,6 +652,7 @@ export class RunnerSim {
 
     this.moveSideways(dt);
     this.moveObstacles(dt);
+    this.updateMoves(dt, prevD, frame);
     this.boss?.update(this, dt);
     if (this.boss?.done && this.inBoss) {
       this.bossOverT += dt;
@@ -633,10 +674,18 @@ export class RunnerSim {
       this.vy = (3.4 - this.y) * 4;
       this.grounded = false;
     }
+    // Arms out on the way down: you glide (any time you're falling from a height).
+    const glide = !this.grounded && this.vy < 0 && this.arms === 'out' && this.y - this.groundH > 0.5 && this.power !== 'plane';
+    if (glide !== this.gliding) {
+      this.gliding = glide;
+      this.emit({ type: 'glide', on: glide });
+      if (glide) this.word('GLIDE!', 'great');
+    }
     if (!this.grounded || this.y > this.groundH) {
-      const gliding = this.power === 'umbrella' && this.vy < 0;
-      this.vy -= TUNE.gravity * (gliding ? 0.25 : this.power === 'plane' ? 0 : 1) * dt;
-      if (gliding) this.vy = Math.max(this.vy, -2.2);
+      const brolly = this.power === 'umbrella' && this.vy < 0;
+      this.vy -= TUNE.gravity * (glide ? TUNE.glideGravity : brolly ? 0.25 : this.power === 'plane' ? 0 : 1) * dt;
+      if (brolly) this.vy = Math.max(this.vy, -2.2);
+      if (glide) this.vy = Math.max(this.vy, -TUNE.glideFall);
       this.y += this.vy * dt;
       this.airT += dt;
       this.grounded = false;
@@ -646,7 +695,14 @@ export class RunnerSim {
         this.vy = 0;
         this.grounded = true;
         this.airT = 0;
+        if (this.gliding) {
+          this.gliding = false;
+          this.emit({ type: 'glide', on: false });
+          this.emit({ type: 'bonus', points: this.award(150), label: 'TOUCHDOWN' });
+        }
         this.emit({ type: 'land', vy: impact });
+        // Off a roof without gliding: that one hurts.
+        if (impact < TUNE.hardLanding) this.hitPlayer('Hard landing');
         if (this.jumpBufferT > 0 && !this.support?.def.spring) this.tryJump();
       }
     } else {
@@ -888,6 +944,18 @@ export class RunnerSim {
         hit = this.y >= base - 0.3 && this.y + h > bottomA && this.y < bottomA + 1.4;
       } else {
         const top = base + (d.top ?? 99);
+        if (d.shield && this.posed('shield', 0.12)) {
+          o.smashed = true;
+          this.bumpCombo();
+          const points = this.award(120);
+          this.emit({ type: 'blocked', points, lane: o.lane, z: o.z, y: 1.4 });
+          this.word('BLOCKED!', 'great');
+          return;
+        }
+        if ((d.punch || this.power === 'gloves') && this.time - this.lastPunchT < 0.35 && this.punchable(o)) {
+          this.smashPunched(o);
+          return;
+        }
         if (d.slide && this.crouching && this.y < 0.5) {
           o.smashed = true;
           this.bumpCombo();
@@ -963,11 +1031,29 @@ export class RunnerSim {
       const c = 0.7 + p.y;
       if (c < this.y - 0.4 || c > this.y + h + 0.4) continue;
       p.taken = true;
-      if (this.power) this.emit({ type: 'powerEnd', kind: this.power });
-      this.power = p.kind;
-      this.powerT = this.powerMax = { umbrella: 10, cart: 7, magnet: 10, suit: 10, plane: 6, mallet: 12 }[p.kind];
-      this.emit({ type: 'power', kind: p.kind, seconds: this.powerT });
-      this.word({ umbrella: 'BIG UMBRELLA!', cart: 'CART RIDE!', magnet: 'COUPON MAGNET!', suit: 'AGENT SUIT!', plane: 'PAPER AIRPLANE!', mallet: 'AGENCY MALLET!' }[p.kind], 'great');
+      const need = MIMIC[p.kind];
+      if (need) {
+        // Copy its move to switch it on.
+        this.mimic = { kind: p.kind, need, t: TUNE.mimicTime, got: 0 };
+        this.emit({ type: 'mimic', step: 'ask', kind: p.kind, need });
+        this.word('COPY THE MOVE!', 'boss');
+        continue;
+      }
+      this.startPower(p.kind);
+    }
+    if (this.mimic) {
+      const mm = this.mimic;
+      mm.t -= dt;
+      if (mm.need === 'punch' ? this.time - this.lastPunchT < dt * 1.5 : this.posed(mm.need, 0.05)) mm.got += mm.need === 'punch' ? 0.2 : dt;
+      if (mm.got >= 0.35) {
+        this.mimic = null;
+        this.emit({ type: 'mimic', step: 'done', kind: mm.kind, need: mm.need });
+        this.startPower(mm.kind);
+      } else if (mm.t <= 0) {
+        this.mimic = null;
+        this.emit({ type: 'mimic', step: 'missed', kind: mm.kind, need: mm.need });
+        this.word('TOO SLOW', 'bad');
+      }
     }
     if (this.power) {
       this.powerT -= dt;
@@ -976,6 +1062,16 @@ export class RunnerSim {
         this.power = null;
         this.powerT = 0;
       }
+    }
+  }
+
+  private startPower(kind: PowerKind) {
+    {
+      if (this.power) this.emit({ type: 'powerEnd', kind: this.power });
+      this.power = kind;
+      this.powerT = this.powerMax = { umbrella: 10, cart: 7, magnet: 10, suit: 10, plane: 6, mallet: 12, gloves: 12 }[kind];
+      this.emit({ type: 'power', kind, seconds: this.powerT });
+      this.word({ umbrella: 'BIG UMBRELLA!', cart: 'CART RIDE!', magnet: 'COUPON MAGNET!', suit: 'AGENT SUIT!', plane: 'PAPER AIRPLANE!', mallet: 'AGENCY MALLET!', gloves: 'BOXING GLOVES!' }[kind], 'great');
     }
   }
 
@@ -1025,24 +1121,55 @@ export class RunnerSim {
     t.length -= delta;
   }
 
-  /** The camera is round the side: one lane, jump and duck only. */
-  get sideView(): boolean {
-    return this.track.moments.some((m) => m.kind === 'side' && this.d >= m.z - 2 && this.d < m.end);
+  /** Where floor move k of a dance sits (the first is one beat in, so you see it coming). */
+  danceStepZ(m: PlacedMoment, k: number): number {
+    return m.z + (k + 1) * this.track.beatLen;
+  }
+
+  /** Held this pose within `within` seconds? */
+  posed(p: Pose, within: number = TUNE.poseWindow): boolean {
+    return this.time - this.poseSeen[p] <= within;
+  }
+
+  /** Can a punch break this? (Cardboard and cards; with the gloves, almost anything.) */
+  private punchable(o: Obs): boolean {
+    const d = o.def;
+    if (o.smashed || o.hit || o.posed) return false;
+    if (d.punch) return true;
+    return this.power === 'gloves' && !(d.ride || d.ramp || d.roof || d.rescue || d.vehicle || d.grind);
+  }
+
+  private smashPunched(o: Obs) {
+    o.smashed = true;
+    if (o.def.alien || o.kind === 'decoy') this.popped++;
+    this.bumpCombo();
+    const points = this.award(o.def.punch ? 150 : 80);
+    this.emit({ type: 'stomp', points, label: o.def.punch ? 'POW!' : 'KAPOW!', kind: o.kind, quip: o.def.quips?.[(o.id * 7) % o.def.quips.length], lane: o.lane, z: o.z, y: o.base + 1.2 });
+    this.emit({ type: 'punch', hit: true, lane: o.lane, z: o.z });
+  }
+
+  /** A punch: the boss first, then whatever's breakable just ahead in your lane. */
+  private onPunch() {
+    this.lastPunchT = this.time;
+    if (this.boss?.onPunch?.(this)) return;
+    let best: Obs | null = null;
+    const look = (o: Obs) => {
+      if (!this.punchable(o) || !this.lateral(o.x, 1.2)) return;
+      if (o.z > this.d + TUNE.punchReach || o.z + o.len < this.d - 0.3) return;
+      if (o.base > this.y + 1.8 || o.base + (o.def.top ?? 2) < this.y + 0.3) return;
+      if (!best || o.z < best.z) best = o;
+    };
+    for (const o of this.track.obstacles) {
+      if (o.z > this.d + TUNE.punchReach) break;
+      look(o);
+    }
+    for (const o of this.dyn) look(o);
+    if (best) this.smashPunched(best);
+    else this.emit({ type: 'punch', hit: false, lane: this.lane, z: this.d });
   }
 
   private startMoment(m: PlacedMoment) {
     switch (m.kind) {
-      case 'freeze':
-        this.moment = { m, t: 0, step: 'warn', pushed: 0, helped: false };
-        this.emit({ type: 'freeze', step: 'warn' });
-        this.word('FREEZE!', 'boss');
-        break;
-      case 'push':
-        this.moment = { m, t: 0, step: 'push', pushed: 0, helped: false };
-        this.lane = 0;
-        this.emit({ type: 'push', step: 'start' });
-        this.word('PUSH! RUN IN PLACE', 'boss');
-        break;
       case 'choice': {
         const pick = this.lane;
         this.choices[m.id ?? ''] = pick;
@@ -1051,55 +1178,139 @@ export class RunnerSim {
         if (label) this.emit({ type: 'bonus', points: this.award(150), label: label.toUpperCase() });
         break;
       }
-      case 'side':
+      case 'pursuit':
+        this.pursuit = { m, gap: TUNE.pursuitGap, close: false, caught: 0 };
+        this.emit({ type: 'pursuit', step: 'start', who: m.who ?? 'mower' });
+        this.word(m.who === 'cat' ? 'RUN!' : 'SPRINT!', 'boss');
+        break;
+      case 'lava':
+        this.lava = { m, step: -1, burned: false };
+        this.emit({ type: 'lava', step: 'start' });
+        this.word('THE FLOOR IS LAVA!', 'boss');
+        break;
+      case 'dance':
+        this.dance = { m, idx: 0, streak: 0, hits: 0 };
+        break;
+      case 'pose':
         break;
     }
   }
 
-  /** Advance a freeze or push; returns the speed it holds you to. */
-  private updateMoment(dt: number, frame: ActionFrame): number {
-    const a = this.moment!;
-    a.t += dt;
-    if (a.step === 'warn') {
-      if (a.t >= TUNE.freezeWarn) {
-        a.step = 'scan';
-        a.t = 0;
-        this.emit({ type: 'freeze', step: 'scan' });
-      }
-      return 0;
+  /** Pose gates, chases, the lava floor and floor moves, every frame. */
+  private updateMoves(dt: number, prevD: number, frame: ActionFrame) {
+    // Pose gates: when you reach the wall, you either fit through or you don't.
+    for (const g of this.gates) {
+      if (g.done || g.z > this.d || g.z <= prevD - 0.01) continue;
+      g.done = true;
+      g.ok = this.posed(g.pose);
+      this.emit({ type: 'gate', ok: g.ok, pose: g.pose, who: g.who, label: g.label, id: g.id });
+      if (g.ok) {
+        this.bumpCombo();
+        this.emit({ type: 'bonus', points: this.award(250), label: g.label });
+        this.word(g.label, 'great');
+      } else this.hitPlayer(g.who === 'laser' ? 'Spotted by the scanner' : 'Wrong shape');
     }
-    if (a.step === 'scan') {
-      const moved = frame.events.length > 0 || (a.t > TUNE.freezeGrace && this.effort > TUNE.freezeEffort);
-      if (moved) {
-        this.moment = null;
-        this.emit({ type: 'freeze', step: 'spotted' });
-        this.word('SPOTTED!', 'bad');
-        this.hitPlayer('Spotted by the scanner');
-        return 0;
+    this.gates = this.gates.filter((g) => !g.done || g.z > this.d - 40);
+
+    const pu = this.pursuit;
+    if (pu) {
+      const chaseV = this.cruise * TUNE.pursuitSpeed;
+      pu.gap = Math.min(TUNE.pursuitGap + 6, pu.gap + (this.speed - chaseV) * dt);
+      if (pu.gap < 6 && !pu.close) {
+        pu.close = true;
+        this.emit({ type: 'pursuit', step: 'close', who: pu.m.who ?? 'mower' });
+      } else if (pu.gap > 9) pu.close = false;
+      if (pu.gap < TUNE.catchGap) {
+        pu.caught++;
+        pu.gap = 10;
+        this.emit({ type: 'pursuit', step: 'caught', who: pu.m.who ?? 'mower' });
+        this.hitPlayer(pu.m.who === 'cat' ? 'Swatted by the cat' : 'Runaway mower');
       }
-      if (a.t >= (a.m.amount ?? TUNE.freezeScan)) {
-        this.moment = null;
-        this.emit({ type: 'freeze', step: 'clear' });
-        this.emit({ type: 'bonus', points: this.award(300), label: 'NOTHING TO SEE HERE' });
+      if (this.d >= pu.m.end) {
+        this.pursuit = null;
+        this.emit({ type: 'pursuit', step: 'escaped', who: pu.m.who ?? 'mower' });
+        this.emit({ type: 'bonus', points: this.award(pu.caught ? 150 : 450), label: pu.caught ? 'GOT AWAY' : 'OUTRAN IT!' });
       }
-      return 0;
     }
-    // Push: the harder you run in place, the faster it goes.
-    a.pushed += this.speed * dt;
-    let v = TUNE.pushMin + (TUNE.pushMax - TUNE.pushMin) * this.effort;
-    if (a.t > TUNE.pushHelp) {
-      if (!a.helped) {
-        a.helped = true;
-        this.emit({ type: 'push', step: 'help' });
+
+    const lv = this.lava;
+    if (lv) {
+      const bl = this.track.beatLen * (lv.m.rate ?? 2);
+      const lanes = lv.m.lanes ?? [];
+      const i = Math.floor((this.d - lv.m.z) / bl);
+      if (this.d >= lv.m.end || i >= lanes.length) {
+        this.lava = null;
+        this.emit({ type: 'lava', step: 'end' });
+        this.emit({ type: 'bonus', points: this.award(300), label: 'NOT EVEN WARM' });
+      } else {
+        if (i !== lv.step) {
+          if (lv.step >= 0 && !lv.burned) this.emit({ type: 'bonus', points: this.award(40), label: 'HOT FOOT' });
+          lv.step = i;
+          lv.burned = false;
+          this.emit({ type: 'lava', step: 'switch' });
+        }
+        const into = this.d - lv.m.z - i * bl;
+        const grace = TUNE.lavaGrace * this.track.beatLen;
+        const onFloor = this.grounded && !this.support && this.y < 0.05;
+        // Safe: the step's blue lane, or (stepping across early) the next step's.
+        const safe = this.lane === lanes[i] || into < grace || (bl - into < Math.min(bl / 2, this.track.beatLen) && this.lane === lanes[i + 1]);
+        if (onFloor && !safe && !lv.burned && this.invulnT <= 0) {
+          lv.burned = true;
+          this.emit({ type: 'lava', step: 'burn' });
+          this.hitPlayer('The floor is lava');
+        }
       }
-      v = Math.max(v, TUNE.pushHelpSpeed);
     }
-    if (a.pushed >= (a.m.amount ?? 14)) {
-      this.moment = null;
-      this.emit({ type: 'push', step: 'done' });
-      this.emit({ type: 'bonus', points: this.award(a.helped ? 200 : 450), label: 'IT STARTS!' });
+
+    const dn = this.dance;
+    if (dn) {
+      const steps = dn.m.steps ?? '';
+      const w = TUNE.danceWindow * this.track.beatLen;
+      // What you did this frame, as floor-move letters.
+      const did = new Set<string>();
+      const letter: Record<string, string> = { laneLeft: 'L', laneRight: 'R', jump: 'J', crouch: 'C', punch: 'P', boost: 'U' };
+      for (const e of frame.events) did.add(letter[e.action]);
+      if (this.arms === 'up') did.add('U');
+      if (this.arms === 'out') did.add('O');
+      if (this.arms === 'shield') did.add('S');
+      while (dn.idx < steps.length) {
+        const mv = steps[dn.idx];
+        const z = this.danceStepZ(dn.m, dn.idx);
+        if (mv === '.') {
+          if (this.d > z) {
+            dn.idx++;
+            continue;
+          }
+          break;
+        }
+        if (this.d >= z - w && did.has(mv)) {
+          dn.idx++;
+          dn.streak++;
+          dn.hits++;
+          (dn.m.results ??= [])[dn.idx - 1] = true;
+          this.bumpCombo();
+          const points = this.award(40 * Math.min(8, dn.streak));
+          this.emit({ type: 'beatStep', ok: true, streak: dn.streak, move: mv, points });
+          // One action answers one move.
+          did.clear();
+          continue;
+        }
+        if (this.d > z + w) {
+          (dn.m.results ??= [])[dn.idx] = false;
+          dn.idx++;
+          dn.streak = 0;
+          this.emit({ type: 'beatStep', ok: false, streak: 0, move: mv, points: 0 });
+          continue;
+        }
+        break;
+      }
+      if (dn.idx >= steps.length) {
+        this.dance = null;
+        const total = steps.replace(/\./g, '').length;
+        this.emit({ type: 'danceEnd', hits: dn.hits, total });
+        if (dn.hits === total) this.emit({ type: 'bonus', points: this.award(500), label: 'FLAWLESS!' });
+      }
     }
-    return v;
   }
 
   /** Seconds the current transition takes (shrink: about; it ends at the door). */

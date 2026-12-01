@@ -321,16 +321,17 @@ describe('power-ups', () => {
     expect(has(ev, 'hit')).toBe(false);
   });
 
-  test('the agent suit: the chaser cannot catch you, and points double', () => {
-    const sim = withPower('suit', (s) => [2, 4].forEach((b) => s.ob('mug', 0, b)));
-    const ev = runUntil(sim, 70);
+  test('the agent suit (copy the power pose: arms up): the chaser cannot catch you', () => {
+    const sim = withPower('suit', (s) => [3, 5].forEach((b) => s.ob('mug', 0, b)));
+    const ev = runUntil(sim, 75, (s) => (s.mimic ? frame(['boost']) : frame()));
+    expect(ev.some((e) => e.type === 'mimic' && e.step === 'done')).toBe(true);
     expect(sim.power).toBe('suit');
     expect(has(ev, 'caught')).toBe(false);
   });
 
-  test('the paper airplane flies over the floor clutter', () => {
-    const sim = withPower('plane', (s) => [2, 3, 4].forEach((b) => s.ob('cable', 0, b)));
-    const ev = runUntil(sim, 58);
+  test('the paper airplane (copy it: arms out) flies over the floor clutter', () => {
+    const sim = withPower('plane', (s) => [3, 4, 5].forEach((b) => s.ob('cable', 0, b)));
+    const ev = runUntil(sim, 64, (s) => (s.mimic ? { ...frame(), arms: 'out' } : frame()));
     expect(has(ev, 'hit')).toBe(false);
     expect(sim.y).toBeGreaterThan(2.5);
   });
@@ -385,55 +386,9 @@ describe('platforms', () => {
 });
 
 describe('bosses', () => {
-  test('the salesman: three clipboard stomps win', () => {
-    const sim = start(oneStage(null, { boss: 'salesman', bossBeats: 120 }));
-    runUntil(sim, sim.track.bossStart + 1);
-    const boss = sim.boss as SalesmanBoss;
-    expect(boss).toBeInstanceOf(SalesmanBoss);
-    // Bot: stay in the cart's lane during the pitch; jump the moment the JUMP cue shows
-    // (a normal jump, no timing skill: the cart eases under it).
-    const ev = runUntil(sim, sim.track.length, (s) => {
-      const acts: GameAction[] = [];
-      if (boss.state === 'pitch' || boss.state === 'slow') {
-        if (boss.lane < s.lane) acts.push('laneLeft');
-        if (boss.lane > s.lane) acts.push('laneRight');
-        if (boss.prompt?.action === 'jump' && s.grounded) acts.push('jump');
-      } else {
-        // Dodge brochures: stay out of the cart's lane.
-        if (boss.lane === s.lane) acts.push(s.lane < 1 ? 'laneRight' : 'laneLeft');
-        const b = s.dyn.find((o) => o.lane === s.lane && o.z - s.d < 4 && o.z > s.d);
-        if (b && s.grounded) acts.push('jump');
-      }
-      return frame(acts);
-    });
-    expect(boss.won).toBe(true);
-    expect(ev.filter((e) => e.type === 'bossHit').length).toBe(3);
-  });
+  // The salesman and the Smart TV fight with the new moves: see moments.test.ts.
 
   const lanesTo = (s: RunnerSim, lane: number): GameAction[] => (lane < s.lane ? ['laneLeft'] : lane > s.lane ? ['laneRight'] : []);
-
-  test('the Smart TV: climb the book stair and land on it (the high route is the only way)', () => {
-    const sim = start(oneStage(null, { boss: 'tv', bossBeats: 220, setting: 'indoor' }));
-    runUntil(sim, sim.track.bossStart + 1);
-    const b = sim.boss as TvBoss;
-    expect(b).toBeInstanceOf(TvBoss);
-    let cool = 0;
-    runUntil(sim, sim.track.length, (s) => {
-      if (cool-- > 0) return frame();
-      if (b.state !== 'steps') {
-        // Hop the whipped cables.
-        const c = s.dyn.find((o) => o.kind === 'cable' && o.lane === s.lane && o.z > s.d && o.z - s.d < s.speed * 0.24);
-        return c && s.grounded ? ((cool = 6), frame(['jump'])) : frame();
-      }
-      const mv = lanesTo(s, b.lane);
-      if (mv.length) return (cool = 8), frame(mv);
-      // Jump each step as you reach it, and off the end of the footstool.
-      const step = s.dyn.find((o) => o.def.ride && o.lane === b.lane && o.z > s.d && o.z - s.d < s.speed * 0.2 && o.base + (o.def.top ?? 0) > s.y + 0.3);
-      const end = s.support?.kind === 'footstool' && s.support.z + s.support.len - s.d < s.speed * 0.15;
-      return (step || end) && s.grounded ? ((cool = 6), frame(['jump'])) : frame();
-    });
-    expect(b.won).toBe(true);
-  });
 
   test('the Jumbotron: dodge its charges, run up onto its truck, pull the plug', () => {
     const sim = start(oneStage(null, { boss: 'jumbotron', bossBeats: 220 }));

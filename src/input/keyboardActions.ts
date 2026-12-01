@@ -1,4 +1,4 @@
-import { ActivityEffort, type ActionFrame, type ActionSource, type GameAction, type GameActionEvent } from './actions';
+import { ActivityEffort, type ActionFrame, type ArmPose, type ActionSource, type GameAction, type GameActionEvent } from './actions';
 
 const KEYMAP: Record<string, GameAction> = {
   ArrowLeft: 'laneLeft',
@@ -12,9 +12,19 @@ const KEYMAP: Record<string, GameAction> = {
   KeyS: 'crouch',
   ShiftLeft: 'boost',
   ShiftRight: 'boost',
+  KeyF: 'punch',
+  KeyJ: 'punch',
 };
 
+/** Held keys for arm poses (first wins): E shield, Q arms out, Shift arms up. */
+const ARM_KEYS: [string[], ArmPose][] = [
+  [['KeyE', 'KeyK'], 'shield'],
+  [['KeyQ', 'KeyL'], 'out'],
+  [['ShiftLeft', 'ShiftRight'], 'up'],
+];
+
 const CROUCH_KEYS = ['ArrowDown', 'KeyS'];
+const ARM_CODES = new Set(ARM_KEYS.flatMap(([k]) => k));
 
 /**
  * Keyboard adapter: arrows / WASD for lanes, jump and crouch, Space jumps,
@@ -38,11 +48,12 @@ export class KeyboardActions implements ActionSource {
   private readonly onDown = (e: Event) => {
     const k = e as KeyboardEvent;
     const action = KEYMAP[k.code];
-    if (action && typeof k.preventDefault === 'function') k.preventDefault();
+    if ((action || ARM_CODES.has(k.code)) && typeof k.preventDefault === 'function') k.preventDefault();
     if (k.repeat) return;
     this.held.add(k.code);
-    if (!action) return;
     const t = performance.now();
+    if (ARM_CODES.has(k.code)) this.activity.hit(t);
+    if (!action) return;
     this.events.push({ action, t, source: this.id });
     this.activity.hit(t);
   };
@@ -67,6 +78,7 @@ export class KeyboardActions implements ActionSource {
       effort: Math.max(this.runLevel, this.activity.read(now)),
       lane: null,
       tracked: true,
+      arms: ARM_KEYS.find(([keys]) => keys.some((c) => this.held.has(c)))?.[1] ?? null,
     };
   }
 
