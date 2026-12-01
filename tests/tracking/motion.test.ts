@@ -6,7 +6,7 @@ import type { ActionEvent } from '../../src/input/types';
 import type { Landmark, PoseFrame } from '../../src/tracking/pose';
 import { calibrateOn } from '../helpers/calibrate';
 import { hopFrames, jogFrames, jumpFrames } from '../helpers/moves';
-import { armsUp, crouching, kneeLift, repeat, scaleAbout, seq, shift, standing } from '../helpers/poseBuilder';
+import { armsUp, crouching, kneeLift, punchPose, repeat, scaleAbout, seq, shift, standing } from '../helpers/poseBuilder';
 
 const cal = calibrateOn();
 
@@ -162,6 +162,41 @@ describe('MotionTracker run pace', () => {
 
   test('knee lifts are not jumps', () => {
     expect(feed(new MotionTracker(cal, DEFAULT_CONFIG), runFrames(2000, 333))).toHaveLength(0);
+  });
+});
+
+describe('punch', () => {
+  const punchSeq = (side: 'L' | 'R', t0 = 0) => {
+    const poses = [
+      ...repeat(punchPose(standing(), side, 0), 6), // guard at the chest
+      punchPose(standing(), side, 0.05),
+      punchPose(standing(), side, 0.12),
+      punchPose(standing(), side, 0.18),
+      ...repeat(punchPose(standing(), side, 0.18), 3),
+      ...repeat(punchPose(standing(), side, 0), 6),
+    ];
+    return seq(poses, 30, t0);
+  };
+  const punches = (evs: ActionEvent[]) => evs.filter((e) => e.type === 'punch');
+
+  test.each(['L', 'R'] as const)('a fast %s wrist drive toward the camera is one punch', (side) => {
+    const ev = punches(feed(new MotionTracker(cal, DEFAULT_CONFIG), punchSeq(side)));
+    expect(ev).toEqual([expect.objectContaining({ type: 'punch', hand: side })]);
+  });
+
+  test('a slow reach forward is not a punch', () => {
+    const poses = Array.from({ length: 30 }, (_, i) => punchPose(standing(), 'R', (0.18 * i) / 29));
+    expect(punches(feed(new MotionTracker(cal, DEFAULT_CONFIG), seq(poses, 30)))).toHaveLength(0);
+  });
+
+  test('two punches 600 ms apart both count; a double flinch inside the cooldown counts once', () => {
+    const a = punchSeq('R', 0);
+    const b = punchSeq('L', a.at(-1)!.captureT + 33);
+    expect(punches(feed(new MotionTracker(cal, DEFAULT_CONFIG), [...a, ...b]))).toHaveLength(2);
+  });
+
+  test('jogging with arms down does not punch', () => {
+    expect(punches(feed(new MotionTracker(cal, DEFAULT_CONFIG), jogFrames(standing(), 30)))).toHaveLength(0);
   });
 });
 

@@ -1,7 +1,7 @@
 import type { RunState } from '../input/types';
 
 /** What should happen during one guided step (checked against the recording). */
-export type SegmentExpect = Partial<Record<'jump' | 'bigJump' | 'crouch' | 'armsUp' | 'laneLeft' | 'laneRight', number>> & {
+export type SegmentExpect = Partial<Record<'jump' | 'bigJump' | 'crouch' | 'armsUp' | 'armsOut' | 'shield' | 'punch' | 'laneLeft' | 'laneRight', number>> & {
   /** Majority run state over the second half of the step. */
   runState?: RunState;
 };
@@ -47,6 +47,17 @@ export const GUIDED_SCRIPT: readonly GuideStep[] = [
   ...times(2, (i) => [
     { id: `arms-${i + 1}`, prompt: 'ARMS UP and hold', durationMs: 2500, expect: { armsUp: 1 } },
     { id: `arms-down-${i + 1}`, prompt: 'Arms down', durationMs: 2000, expect: { armsUp: 0 } },
+  ]),
+  ...times(2, (i) => [
+    { id: `out-${i + 1}`, prompt: 'ARMS OUT to the sides and hold', durationMs: 2500, expect: { armsOut: 1 } },
+    { id: `out-down-${i + 1}`, prompt: 'Arms down', durationMs: 2000, expect: { armsOut: 0 } },
+  ]),
+  ...times(2, (i) => [
+    { id: `shield-${i + 1}`, prompt: 'SHIELD: forearms up in front of your face', durationMs: 2500, expect: { shield: 1 } },
+    { id: `shield-down-${i + 1}`, prompt: 'Arms down', durationMs: 2000, expect: { shield: 0 } },
+  ]),
+  ...times(4, (i) => [
+    { id: `punch-${i + 1}`, prompt: i % 2 ? 'PUNCH with your LEFT!' : 'PUNCH with your RIGHT!', durationMs: 2000, expect: { punch: 1 } },
   ]),
   { id: 'still', prompt: 'Stand still', durationMs: 5000, expect: { ...still, runState: 'standing' } },
   { id: 'jog', prompt: 'JOG in place (easy pace)', durationMs: 8000, expect: { runState: 'jogging', jump: 0 } },

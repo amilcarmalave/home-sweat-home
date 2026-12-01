@@ -8,6 +8,12 @@ interface Sample {
   hipY: number;
 }
 
+interface WristSample {
+  t: number;
+  L: { z: number; y: number };
+  R: { z: number; y: number };
+}
+
 const VELOCITY_WINDOW_MS = 100;
 const HISTORY_MS = 300;
 /** Re-arm after this long without vertical motion even if the player landed elsewhere. */
@@ -36,6 +42,8 @@ export class MotionTracker {
   private bounceDir: 'up' | 'down' | null = null;
   private bounceExtreme = 0;
   private bounceTrough = 0;
+  private wrists: WristSample[] = [];
+  private lastPunchT = -Infinity;
 
   constructor(cal: Calibration, cfg: DetectorConfig) {
     this.cal = cal;
@@ -61,7 +69,45 @@ export class MotionTracker {
     const hipUp = (ref.hipY - sample.hipY) / dt / this.cal.torsoLen;
     const events = this.detectJump(sample, hipUp, armsUp);
     this.followBaseline(sample, hipUp);
+    events.push(...this.detectPunch(f));
     return events;
+  }
+
+  /**
+   * Punch: one wrist driven toward the camera — MediaPipe depth (z, more negative =
+   * closer) relative to the shoulders drops fast and far, with the wrist at chest
+   * height. Either hand; one punch per cooldown.
+   */
+  private detectPunch(f: PoseFrame): ActionEvent[] {
+    const lm = f.landmarks;
+    const shoulderZ = (lm[LM.L_SHOULDER].z + lm[LM.R_SHOULDER].z) / 2;
+    const shoulderY = (lm[LM.L_SHOULDER].y + lm[LM.R_SHOULDER].y) / 2;
+    const hipY = hipCenter(f).y;
+    const w: WristSample = {
+      t: f.t,
+      L: { z: lm[LM.L_WRIST].z - shoulderZ, y: lm[LM.L_WRIST].y },
+      R: { z: lm[LM.R_WRIST].z - shoulderZ, y: lm[LM.R_WRIST].y },
+    };
+    const ref = this.wrists.find((s) => f.t - s.t <= VELOCITY_WINDOW_MS) ?? this.wrists.at(-1);
+    this.wrists.push(w);
+    this.wrists = this.wrists.filter((s) => f.t - s.t <= HISTORY_MS);
+    if (!ref || f.t - this.lastPunchT < this.cfg.punchCooldownMs) return [];
+    const dt = (f.t - ref.t) / 1000;
+    if (dt <= 0) return [];
+
+    const T = this.cal.torsoLen;
+    for (const hand of ['L', 'R'] as const) {
+      const now = w[hand];
+      const forwardSpeed = (ref[hand].z - now.z) / dt / T;
+      const mostBack = Math.max(...this.wrists.map((s) => s[hand].z));
+      const travelled = (mostBack - now.z) / T;
+      const chestHeight = now.y > shoulderY - 0.2 * T && now.y < hipY;
+      if (chestHeight && forwardSpeed >= this.cfg.punchVelTorsoPerSec && travelled >= this.cfg.punchDepthTorso) {
+        this.lastPunchT = f.t;
+        return [{ type: 'punch', hand, t: f.t }];
+      }
+    }
+    return [];
   }
 
   private detectJump(s: Sample, hipUp: number, armsUp: boolean): ActionEvent[] {
@@ -169,5 +215,6 @@ export class MotionTracker {
     this.kneeSteps = [];
     this.bounceSteps = [];
     this.bounceDir = null;
+    this.wrists = [];
   }
 }

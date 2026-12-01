@@ -104,6 +104,21 @@ class FakeController implements Controller {
 }
 
 describe('ControllerActionSource (camera slot)', () => {
+  test('arm gestures map to arm poses (up > shield > out) and punches to punch', () => {
+    const c = new FakeController();
+    const src = new ControllerActionSource(c);
+    c.state.armsOut = true;
+    expect(src.poll(0).arms).toBe('out');
+    c.state.shield = true;
+    expect(src.poll(0).arms).toBe('shield');
+    c.state.armsUp = true;
+    expect(src.poll(0).arms).toBe('up');
+    c.state = { ...c.state, armsUp: false, shield: false, armsOut: false };
+    expect(src.poll(0).arms).toBeNull();
+    c.pending = [{ type: 'punch', hand: 'R', t: 5 }];
+    expect(actions(src.poll(10))).toEqual(['punch']);
+  });
+
   test('laneX becomes an absolute lane with hysteresis and step events', () => {
     const c = new FakeController();
     const src = new ControllerActionSource(c);

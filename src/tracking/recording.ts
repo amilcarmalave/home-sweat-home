@@ -16,6 +16,7 @@ export interface ReplaySummary {
   jump: number;
   bigJump: number;
   dive: number;
+  punch: number;
   crouch: number;
   armsUp: number;
   laneLeft: number;
@@ -43,7 +44,7 @@ export const LANE_SNAP = 0.33;
 export function replay(rec: Recording, cfg: Partial<DetectorConfig> = {}): ReplaySummary {
   const det = new PoseActionDetector(rec.calibration, cfg);
   const sum: ReplaySummary = {
-    jump: 0, bigJump: 0, dive: 0, crouch: 0, armsUp: 0, laneLeft: 0, laneRight: 0, maxRunPace: 0,
+    jump: 0, bigJump: 0, dive: 0, punch: 0, crouch: 0, armsUp: 0, laneLeft: 0, laneRight: 0, maxRunPace: 0,
   };
   let crouch = false;
   let armsUp = false;
@@ -54,6 +55,7 @@ export function replay(rec: Recording, cfg: Partial<DetectorConfig> = {}): Repla
     const s = det.poll(f.t);
     for (const e of s.events) {
       if (e.type === 'dive') sum.dive++;
+      else if (e.type === 'punch') sum.punch++;
       else if (e.big) sum.bigJump++;
       else sum.jump++;
     }
@@ -98,18 +100,24 @@ export function replaySegments(rec: Recording, cfg: Partial<DetectorConfig> = {}
   const states: { t: number; runState: RunState }[] = [];
   let crouch = false;
   let armsUp = false;
+  let armsOut = false;
+  let shield = false;
   let lane = 0;
   for (const f of rec.frames) {
     det.update(f);
     const s = det.poll(f.t);
-    for (const e of s.events) marks.push({ t: f.t, kind: e.type === 'dive' ? 'dive' : e.big ? 'bigJump' : 'jump' });
+    for (const e of s.events) marks.push({ t: f.t, kind: e.type === 'jump' ? (e.big ? 'bigJump' : 'jump') : e.type });
     if (s.crouch && !crouch) marks.push({ t: f.t, kind: 'crouch' });
     if (s.armsUp && !armsUp) marks.push({ t: f.t, kind: 'armsUp' });
+    if (s.armsOut && !armsOut) marks.push({ t: f.t, kind: 'armsOut' });
+    if (s.shield && !shield) marks.push({ t: f.t, kind: 'shield' });
     const newLane = s.laneX <= -LANE_SNAP ? -1 : s.laneX >= LANE_SNAP ? 1 : 0;
     if (newLane !== lane && newLane === -1) marks.push({ t: f.t, kind: 'laneLeft' });
     if (newLane !== lane && newLane === 1) marks.push({ t: f.t, kind: 'laneRight' });
     crouch = s.crouch;
     armsUp = s.armsUp;
+    armsOut = s.armsOut;
+    shield = s.shield;
     lane = newLane;
     states.push({ t: f.t, runState: s.runState });
   }
@@ -124,6 +132,7 @@ export function replaySegments(rec: Recording, cfg: Partial<DetectorConfig> = {}
     const runState = [...tally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'standing';
     const actual = {
       jump: count('jump'), bigJump: count('bigJump'), crouch: count('crouch'), armsUp: count('armsUp'),
+      armsOut: count('armsOut'), shield: count('shield'), punch: count('punch'),
       laneLeft: count('laneLeft'), laneRight: count('laneRight'), runState,
     };
     const expect = seg.expect ?? {};

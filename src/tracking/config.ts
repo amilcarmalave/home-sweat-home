@@ -20,6 +20,17 @@ export interface DetectorConfig {
   proneMaxTorsoAngleDeg: number;
   /** Arms up when both wrists are this × torsoLen above the nose. */
   armsUpAboveNoseTorso: number;
+  /** Arms out: each wrist at least this many live shoulder widths out from the body's centre line. */
+  armsOutReachShoulders: number;
+  /** Arms out: wrists within this × torsoLen of shoulder height. */
+  armsOutHeightTorso: number;
+  /** Shield: wrists within this many shoulder widths of the centre line. */
+  shieldWidthShoulders: number;
+  /** Punch: wrist toward the camera at least this fast (torso lengths / s, MediaPipe depth)... */
+  punchVelTorsoPerSec: number;
+  /** ...and at least this far forward from where it was. */
+  punchDepthTorso: number;
+  punchCooldownMs: number;
   minVisibility: number;
   /** `tracked` stays true this long after visibility drops. */
   lostGraceMs: number;
@@ -57,6 +68,13 @@ export const DEFAULT_CONFIG: DetectorConfig = Object.freeze({
   diveMode: 'prone',
   proneMaxTorsoAngleDeg: 35,
   armsUpAboveNoseTorso: 0.1,
+  // Arm gestures: provisional until tuned on guided recordings.
+  armsOutReachShoulders: 1.5,
+  armsOutHeightTorso: 0.35,
+  shieldWidthShoulders: 0.6,
+  punchVelTorsoPerSec: 2.0,
+  punchDepthTorso: 0.3,
+  punchCooldownMs: 400,
   minVisibility: 0.5,
   lostGraceMs: 500,
   lowLossHoldMs: 1500,

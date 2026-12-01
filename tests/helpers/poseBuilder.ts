@@ -146,3 +146,38 @@ export function proneForward(): Landmark[] {
     la: [0.47, 0.73], ra: [0.53, 0.73],
   });
 }
+
+/** T-pose / glide: both arms straight out to the sides at shoulder height. */
+export function armsOut(base: Landmark[]): Landmark[] {
+  const out = clone(base);
+  const sy = (out[11].y + out[12].y) / 2;
+  const sw = Math.abs(out[11].x - out[12].x);
+  const set = (i: number, x: number, y: number) => { out[i].x = x; out[i].y = y; };
+  set(13, out[11].x - 0.6 * sw, sy); set(14, out[12].x + 0.6 * sw, sy);
+  for (const i of [15, 17, 19, 21]) set(i, out[11].x - 1.3 * sw, sy + 0.01);
+  for (const i of [16, 18, 20, 22]) set(i, out[12].x + 1.3 * sw, sy + 0.01);
+  return out;
+}
+
+/** Shield: forearms up in front of the face, wrists near the face, elbows below. */
+export function shield(base: Landmark[]): Landmark[] {
+  const out = clone(base);
+  const cx = (out[11].x + out[12].x) / 2;
+  const nose = out[0].y;
+  const sy = (out[11].y + out[12].y) / 2;
+  for (const i of [15, 17, 19, 21]) { out[i].x = cx - 0.03; out[i].y = nose + 0.02; }
+  for (const i of [16, 18, 20, 22]) { out[i].x = cx + 0.03; out[i].y = nose + 0.02; }
+  out[13].x = cx - 0.05; out[13].y = sy + 0.05;
+  out[14].x = cx + 0.05; out[14].y = sy + 0.05;
+  return out;
+}
+
+/** One arm mid-punch: wrist at chest height, `depth` toward the camera (negative z). */
+export function punchPose(base: Landmark[], side: 'L' | 'R', depth: number): Landmark[] {
+  const out = clone(base);
+  const wrists = side === 'L' ? [15, 17, 19, 21] : [16, 18, 20, 22];
+  const cx = (out[11].x + out[12].x) / 2;
+  const chest = (out[11].y + out[23].y) / 2;
+  for (const i of wrists) { out[i].x = cx + (side === 'L' ? -0.02 : 0.02); out[i].y = chest; out[i].z = -depth; }
+  return out;
+}

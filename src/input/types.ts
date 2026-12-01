@@ -5,7 +5,9 @@
 
 export type ActionEvent =
   | { type: 'jump'; big: boolean; t: number }
-  | { type: 'dive'; t: number };
+  | { type: 'dive'; t: number }
+  /** A wrist driven fast toward the camera. */
+  | { type: 'punch'; hand: 'L' | 'R'; t: number };
 
 /** Running in place, bucketed: drives game speed. */
 export type RunState = 'standing' | 'jogging' | 'running';
@@ -17,6 +19,10 @@ export interface ControllerState {
   /** Held while in dive posture. */
   dive: boolean;
   armsUp: boolean;
+  /** Both arms straight out to the sides at shoulder height (T-pose, glide). */
+  armsOut: boolean;
+  /** Both forearms up in front of the face. */
+  shield: boolean;
   /** Running-in-place intensity, 0..1. */
   runPace: number;
   runState: RunState;
@@ -38,6 +44,8 @@ export const IDLE_STATE: Readonly<Omit<ControllerState, 'events'>> = Object.free
   crouch: false,
   dive: false,
   armsUp: false,
+  armsOut: false,
+  shield: false,
   runPace: 0,
   runState: 'standing',
   tracked: true,

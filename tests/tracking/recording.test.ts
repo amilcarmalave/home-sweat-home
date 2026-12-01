@@ -36,7 +36,7 @@ describe('recording', () => {
 
   test('replay counts synthetic moves', () => {
     expect(replay(syntheticRecording())).toEqual({
-      jump: 1, bigJump: 0, dive: 0, crouch: 1, armsUp: 0, laneLeft: 1, laneRight: 0, maxRunPace: 0,
+      jump: 1, bigJump: 0, dive: 0, punch: 0, crouch: 1, armsUp: 0, laneLeft: 1, laneRight: 0, maxRunPace: 0,
     });
   });
 

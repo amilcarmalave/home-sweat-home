@@ -3,7 +3,7 @@ import { IDLE_STATE, type ActionEvent, type Controller, type ControllerState } f
 /**
  * Keyboard stand-in for the body controller (development and testing).
  * Arrows = lanes/jump/crouch, Space = jump, B = big jump, Z = dive,
- * A = arms up, R = running in place.
+ * A = arms up, Q = arms out, E = shield, F = punch, R = running in place.
  */
 export class KeyboardController implements Controller {
   readonly id: string;
@@ -26,6 +26,7 @@ export class KeyboardController implements Controller {
     if (k.code === 'Space' || k.code === 'ArrowUp') this.events.push({ type: 'jump', big: false, t });
     else if (k.code === 'KeyB') this.events.push({ type: 'jump', big: true, t });
     else if (k.code === 'KeyZ') this.events.push({ type: 'dive', t });
+    else if (k.code === 'KeyF') this.events.push({ type: 'punch', hand: 'R', t });
   };
 
   private readonly onUp = (e: Event) => {
@@ -43,6 +44,8 @@ export class KeyboardController implements Controller {
       crouch: this.held.has('ArrowDown'),
       dive: this.held.has('KeyZ'),
       armsUp: this.held.has('KeyA'),
+      armsOut: this.held.has('KeyQ'),
+      shield: this.held.has('KeyE'),
       runPace: this.held.has('KeyR') ? 1 : 0,
       runState: this.held.has('KeyR') ? 'running' : 'standing',
       events,

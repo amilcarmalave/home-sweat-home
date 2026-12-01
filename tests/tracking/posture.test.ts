@@ -4,7 +4,7 @@ import { DEFAULT_CONFIG } from '../../src/tracking/config';
 import { readPosture } from '../../src/tracking/posture';
 import type { Landmark } from '../../src/tracking/pose';
 import {
-  ANKLES_AND_FEET, armsUp, crouching, hidden, prone, proneForward, scaleAbout, shift, squatThrust, standing,
+  ANKLES_AND_FEET, armsOut, armsUp, crouching, shield, hidden, prone, proneForward, scaleAbout, shift, squatThrust, standing,
 } from '../helpers/poseBuilder';
 
 const cal = calibrateOn();
@@ -100,6 +100,33 @@ describe('readPosture', () => {
     const p = read(hidden(crouching(), ANKLES_AND_FEET));
     expect(p.visible).toBe(true);
     expect(p.crouch).toBe(true);
+  });
+
+  test('arms out (T-pose) is armsOut only', () => {
+    const p = read(armsOut(standing()));
+    expect(p.armsOut).toBe(true);
+    expect(p.shield).toBe(false);
+    expect(p.armsUp).toBe(false);
+  });
+
+  test('forearms up in front of the face is shield only', () => {
+    const p = read(shield(standing()));
+    expect(p.shield).toBe(true);
+    expect(p.armsOut).toBe(false);
+    expect(p.armsUp).toBe(false);
+  });
+
+  test('arms down, arms up are neither out nor shield', () => {
+    for (const lm of [standing(), armsUp(standing())]) {
+      const p = read(lm);
+      expect(p.armsOut).toBe(false);
+      expect(p.shield).toBe(false);
+    }
+  });
+
+  test('arm poses survive being closer to the camera and the jog bounce', () => {
+    expect(read(scaleAbout(armsOut(standing()), 1.2)).armsOut).toBe(true);
+    expect(read(shift(shield(standing()), 0, -0.03)).shield).toBe(true);
   });
 
   test('arms up', () => {

@@ -14,6 +14,8 @@ export interface PostureReading {
   kneeGapRatio: number;
   dive: boolean;
   armsUp: boolean;
+  armsOut: boolean;
+  shield: boolean;
   confidence: number;
 }
 
@@ -53,6 +55,23 @@ export function readPosture(f: PoseFrame, cal: Calibration, cfg: DetectorConfig)
   const armsLine = lm[LM.NOSE].y - cfg.armsUpAboveNoseTorso * cal.torsoLen;
   const armsUp = lm[LM.L_WRIST].y < armsLine && lm[LM.R_WRIST].y < armsLine;
 
+  // Arm poses are measured against the live body (shoulder width, torso), so distance
+  // and the running bounce don't matter.
+  const lw = lm[LM.L_WRIST];
+  const rw = lm[LM.R_WRIST];
+  const sw = Math.max(Math.abs(lm[LM.L_SHOULDER].x - lm[LM.R_SHOULDER].x), 1e-6);
+  const liveTorso = Math.max(torsoLength(f), 1e-6);
+  const cx = shoulder.x;
+  const reach = cfg.armsOutReachShoulders * sw;
+  const atShoulderHeight = (w: { y: number }) => Math.abs(w.y - shoulder.y) <= cfg.armsOutHeightTorso * liveTorso;
+  const armsOut =
+    Math.min(lw.x, rw.x) <= cx - reach && Math.max(lw.x, rw.x) >= cx + reach && atShoulderHeight(lw) && atShoulderHeight(rw);
+  const nose = lm[LM.NOSE];
+  const nearFace = (w: { x: number; y: number }) =>
+    w.y < shoulder.y && w.y > nose.y - 0.3 * liveTorso && Math.abs(w.x - cx) <= cfg.shieldWidthShoulders * sw;
+  const elbowsBelow = Math.min(lm[13].y, lm[14].y) > Math.max(lw.y, rw.y) + 0.1 * liveTorso;
+  const shield = !armsUp && nearFace(lw) && nearFace(rw) && elbowsBelow;
+
   // Lying down often hides the ankles; in prone mode a horizontal torso is enough.
   const keyVis = keyVisibility(f);
   const torsoVis = minVisibility(f, TORSO_LANDMARKS);
@@ -69,6 +88,8 @@ export function readPosture(f: PoseFrame, cal: Calibration, cfg: DetectorConfig)
     kneeGapRatio,
     dive,
     armsUp,
+    armsOut,
+    shield,
     confidence: keyVis >= cfg.minVisibility ? keyVis : kneesVis >= cfg.minVisibility ? kneesVis : proneVisible ? torsoVis : keyVis,
   };
 }

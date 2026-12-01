@@ -73,7 +73,7 @@ export class PoseActionDetector implements Controller {
       state = this.fromReading(r);
     } else {
       state = {
-        laneX: r?.laneX ?? 0, crouch: false, dive: false, armsUp: false,
+        laneX: r?.laneX ?? 0, crouch: false, dive: false, armsUp: false, armsOut: false, shield: false,
         runPace: 0, runState: 'standing', tracked: false, confidence: 0,
       };
     }
@@ -88,7 +88,7 @@ export class PoseActionDetector implements Controller {
 
   private fromReading(r: PostureReading): Omit<ControllerState, 'events'> {
     return {
-      laneX: r.laneX, crouch: r.crouch, dive: r.dive, armsUp: r.armsUp,
+      laneX: r.laneX, crouch: r.crouch, dive: r.dive, armsUp: r.armsUp, armsOut: r.armsOut, shield: r.shield,
       runPace: 0, runState: 'standing', tracked: true, confidence: r.confidence,
     };
   }

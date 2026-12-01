@@ -16,7 +16,8 @@ export interface ControllerActionOptions {
  * - laneX → absolute `lane` (with hysteresis) plus laneLeft/laneRight events
  * - jump event → jump; dive event → crouch (dive is a harder crouch for now)
  * - crouch / dive held → crouchHeld
- * - armsUp rising edge → boost
+ * - armsUp rising edge → boost; arms held: up > shield > out
+ * - punch event → punch
  * - runPace → effort; tracked passes through
  */
 export class ControllerActionSource implements ActionSource {
@@ -49,6 +50,7 @@ export class ControllerActionSource implements ActionSource {
     for (const e of s.events) {
       if (e.type === 'jump') events.push({ action: 'jump', t: e.t, source: this.id });
       else if (e.type === 'dive') events.push({ action: 'crouch', t: e.t, source: this.id });
+      else if (e.type === 'punch') events.push({ action: 'punch', t: e.t, source: this.id });
     }
     if (s.tracked) {
       const next = this.laneFor(s.laneX);
@@ -73,8 +75,7 @@ export class ControllerActionSource implements ActionSource {
       effort: Math.max(0, Math.min(1, s.runPace)),
       lane: s.tracked ? this.lane : null,
       tracked: s.tracked,
-      // Arms out, shield and punches need the tracker's arm gestures (not detected yet).
-      arms: s.armsUp ? 'up' : null,
+      arms: s.armsUp ? 'up' : s.shield ? 'shield' : s.armsOut ? 'out' : null,
     };
   }
 
