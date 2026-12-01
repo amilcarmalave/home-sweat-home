@@ -13,6 +13,7 @@ import type { Pose, RadioLine } from './content';
 import { RunnerSim, TUNE, type GameEvent, type WordTone } from './sim';
 import { sfx } from './sfx';
 import { World } from './world';
+import { setupCameraPlay } from './cameraPlay';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -28,8 +29,9 @@ const hub = new ActionHub().add(new KeyboardActions(window)).add(new TouchAction
 const armButtons = document.getElementById('armButtons')!;
 hub.add(new ArmButtons(armButtons.querySelectorAll<HTMLElement>('button')));
 armButtons.hidden = !matchMedia('(pointer: coarse)').matches;
-// The camera tracker slots in here later as a third adapter:
-//   hub.add(new ControllerActionSource(new PoseActionDetector(...), 'camera'));
+// Body play: the phone camera (or this device's) joins the hub as source 'camera'
+// once the player picks it and has calibrated.
+setupCameraPlay(hub);
 
 // ---------- state ----------
 type Screen = 'start' | 'play' | 'paused' | 'over' | 'finished';

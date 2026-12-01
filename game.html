@@ -31,6 +31,7 @@
       </div>
       <div class="combo" id="combo"></div>
       <button class="pause-btn" id="pauseBtn" aria-label="Pause">❚❚</button>
+      <div class="cam-chip" id="camChip" hidden></div>
       <div class="power" id="power" hidden><b id="powerName">Power</b><span class="meter"><i id="powerFill"></i></span></div>
       <div class="boost" id="boost">
         <div class="bar"><i id="boostFill"></i></div>
@@ -63,12 +64,31 @@
         <button class="go" id="storyBtn">Story: The Invasion<small>five chapters · stomp the Grabbers · save your neighbours · find out who's behind the bills</small></button>
         <button class="ghost" id="startBtn">Invasion: Endless · it gets harder · caught = run over</button>
         <button class="ghost" id="fullBtn">20-minute challenge · warm-up to victory lap, no game over</button>
+        <button class="ghost" id="cameraBtn">📷 Play with your body · phone camera (or this device's)</button>
         <div class="controls">
           <div><b>Keyboard</b> ← → / A D lanes · ↑ W Space jump · ↓ S crouch · Shift arms up / boost · hold Q arms out (glide) · hold E shield · F punch · hold R sprint · P / Esc pause · M music</div>
           <div><b>Phone</b> swipe ← → lanes · swipe ↑ jump · swipe ↓ crouch (hold to keep low) · tap arms up / boost · SHIELD, PUNCH and WINGS buttons</div>
           <div><b>Watch out</b> a hit makes you stumble and the chaser closes in; stumble again while it's on you and you're caught. In the endless run that's the end (or pay to keep going); in the 20-minute challenge it costs points and you run on.</div>
           <div><b>Tips</b> jump on roofs and phone zombies · decline the Cold Brew pitch with arms up · three lost parcels and three lost socks to find</div>
         </div>
+      </div>
+    </section>
+
+    <section class="screen" id="cameraScreen" hidden>
+      <div class="card small cam-card">
+        <h2>Play with your body</h2>
+        <p class="cam-status" id="camStatus">Starting…</p>
+        <p class="cam-sub" id="camSub"></p>
+        <div class="cam-progress" id="camProgress" hidden><i id="camProgressBar"></i></div>
+        <div class="cam-pair" id="camPair" hidden>
+          <canvas id="camQr"></canvas>
+          <code id="camUrl"></code>
+        </div>
+        <video id="camVideo" playsinline muted hidden></video>
+        <p class="cam-tip">Phone propped up about 2 m away (sideways for an ultra-wide lens). Stand in the middle of its view, head to feet, and hold still — it calibrates by itself.</p>
+        <button class="go" id="camDone" disabled>Waiting for calibration…</button>
+        <button class="ghost" id="camLocal">Use this device's camera instead</button>
+        <button class="ghost" id="camClose">Back</button>
       </div>
     </section>
 

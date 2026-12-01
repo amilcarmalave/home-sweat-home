@@ -920,3 +920,27 @@ body {
   background: rgba(127, 243, 255, 0.45);
   border-color: #7ff3ff;
 }
+
+/* ---------- camera play ---------- */
+.cam-card { text-align: center; }
+.cam-status { margin: 6px 0 0; font-size: clamp(20px, 3vw, 28px); font-weight: 800; }
+.cam-status.error { color: #d23c3c; }
+.cam-sub { margin: 4px 0 8px; color: #5b6170; min-height: 1.2em; }
+.cam-progress { height: 10px; margin: 6px auto 10px; width: 80%; border-radius: 5px; background: #d9dbd3; overflow: hidden; }
+.cam-progress i { display: block; height: 100%; width: 0; background: var(--road); transition: width 0.1s linear; }
+.cam-pair { margin: 8px auto; padding: 10px; background: #fff; border-radius: 12px; display: inline-block; }
+.cam-pair canvas { display: block; width: min(240px, 60vw) !important; height: auto !important; }
+.cam-pair code { display: block; max-width: 260px; font-size: 11px; color: #555; word-break: break-all; }
+#camVideo { width: min(240px, 60vw); border-radius: 10px; transform: scaleX(-1); margin: 6px auto; display: block; }
+.cam-tip { font-size: 13px; color: #5b6170; }
+.cam-chip {
+  position: absolute;
+  top: 56px;
+  right: 12px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--panel);
+  color: #fff;
+  font: 700 14px var(--font);
+}
+.cam-chip.bad { background: #b3261e; }
